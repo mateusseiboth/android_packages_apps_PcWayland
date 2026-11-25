@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import org.lineageos.pcwayland.core.AppShortcut
 import org.lineageos.pcwayland.core.Json
 import org.lineageos.pcwayland.core.LinuxApp
+import org.lineageos.pcwayland.core.Svg
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileInputStream
@@ -46,11 +47,11 @@ class AppCatalog(private val context: Context) {
     fun iconFor(shortcut: AppShortcut): Icon =
         bitmapFor(shortcut.id)?.let { Icon.createWithBitmap(it) } ?: Icon.createWithBitmap(letterTile(shortcut.label))
 
-    /** Stores a PNG the daemon sent; other formats (SVG, XPM) keep the letter tile. */
+    /** Stores the icon the daemon sent, PNG or SVG (drawn here); XPM keeps the letter tile. */
     fun storeIcon(shortcutId: String, fd: FileDescriptor, format: String) {
         ParcelFileDescriptor.dup(fd).use { pfd ->
-            if (format != "png") return
-            val bitmap = FileInputStream(pfd.fileDescriptor).use { BitmapFactory.decodeStream(it) } ?: return
+            val decode = DECODERS[format] ?: return
+            val bitmap = FileInputStream(pfd.fileDescriptor).use { decode(it.readBytes()) } ?: return
             iconFile(shortcutId).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
@@ -87,6 +88,13 @@ class AppCatalog(private val context: Context) {
     }
 
     companion object {
+        private const val SVG_SIZE = 192
+
+        private val DECODERS: Map<String, (ByteArray) -> Bitmap?> = mapOf(
+            "png" to { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size) },
+            "svg" to { bytes -> Svg.parse(bytes.decodeToString())?.let { SvgRenderer.render(it, SVG_SIZE) } },
+        )
+
         private val TILE_COLORS = intArrayOf(0xFF5B3E96.toInt(), 0xFFE8743B.toInt(), 0xFF2E7D6B.toInt(), 0xFF3F6FB5.toInt())
     }
 }

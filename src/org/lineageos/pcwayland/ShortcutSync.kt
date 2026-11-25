@@ -37,7 +37,7 @@ class ShortcutSync(private val context: Context) {
     }
 
     private fun fetchIcons(client: DaemonClient<FileDescriptor>, apps: List<LinuxApp>) {
-        for (app in apps.filter { it.iconFormat == "png" }) {
+        for (app in apps.filter { it.iconFormat in DRAWN_FORMATS }) {
             val id = AppShortcut.idOf(app)
             if (catalog.hasIcon(id)) continue
             val icon = client.icon(app.container, app.id) as? DaemonResult.Ok ?: continue
@@ -65,5 +65,6 @@ class ShortcutSync(private val context: Context) {
 
     companion object {
         private const val TAG = "PcWayland"
+        private val DRAWN_FORMATS = setOf("png", "svg")
     }
 }
