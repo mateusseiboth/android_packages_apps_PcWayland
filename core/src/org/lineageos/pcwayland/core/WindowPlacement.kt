@@ -1,0 +1,30 @@
+package org.lineageos.pcwayland.core
+
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+/** Where a Linux window's Activity opens, and what happens after its close button. */
+object WindowPlacement {
+    /**
+     * Centered on the display at the client's logical size times the density, the caption above the
+     * content; a client that names no size gets two thirds of the display.
+     */
+    fun launchBounds(width: Int, height: Int, density: Double, displayWidth: Int, displayHeight: Int, captionPx: Int): Bounds {
+        val wanted = width > 0 && height > 0
+        val w = if (wanted) (width * density).roundToInt() else displayWidth * 2 / 3
+        val h = if (wanted) (height * density).roundToInt() + captionPx else displayHeight * 2 / 3
+        val shownW = min(w, displayWidth)
+        val shownH = min(h, displayHeight)
+        val left = (displayWidth - shownW) / 2
+        val top = (displayHeight - shownH) / 2
+        return Bounds(left, top, left + shownW, top + shownH)
+    }
+
+    /**
+     * The close button asks the app to close (xdg_toplevel.close). An app that keeps its window (it asks
+     * to save first, or refuses) gets its Activity back.
+     */
+    fun shouldReopen(isClosedByUser: Boolean, isStillMapped: Boolean) = isClosedByUser && isStillMapped
+}
