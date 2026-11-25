@@ -3,11 +3,12 @@
 # core/ is plain C++; wl/ needs the host's libwayland-server and libwayland-client (tests drive the
 # compositor with a real client); keymap tests compile the generated keymaps with the host's libxkbcommon.
 # android/ is never built here (tools/typecheck_native.sh checks it against the tree's headers).
+#   make memcheck  the same tests under valgrind (leaks and invalid accesses fail the run)
 
 CXX ?= c++
-CXXFLAGS ?= -O1 -g -Wall -Wextra -Werror -std=c++20
-CXXFLAGS += -Wno-missing-field-initializers -I. -I$(BUILD)/gen
 BUILD := build
+CXXFLAGS ?= -O1 -g -Wall -Wextra -Werror -std=c++20
+override CXXFLAGS += -Wno-missing-field-initializers -I. -I$(BUILD)/gen
 SCANNER := wayland-scanner
 PROTOCOLS := $(wildcard ../protocol/*.xml)
 GEN_HEADERS := $(patsubst ../protocol/%.xml,$(BUILD)/gen/%-server-protocol.h,$(PROTOCOLS)) \
@@ -48,7 +49,11 @@ $(BUILD)/test_%: $(BUILD)/obj/tests/test_%.o $(OBJECTS) $(GEN_OBJECTS)
 test: $(TESTS)
 	@set -e; for t in $(TESTS); do echo "== $$t"; $$t; done
 
+memcheck: $(TESTS)
+	@set -e; for t in $(TESTS); do echo "== $$t"; valgrind -q --error-exitcode=1 --leak-check=full \
+		--errors-for-leak-kinds=definite --suppressions=tests/valgrind.supp $$t > /dev/null; done
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test clean
+.PHONY: all test memcheck clean

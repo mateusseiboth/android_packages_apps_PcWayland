@@ -511,7 +511,9 @@ void XdgToplevel::onXdgSurfaceDestroyed() {
 Configure XdgToplevel::desiredConfigure() const {
     Configure c;
     const Window& w = *window_;
-    Size size = w.isAttached ? w.logicalSize() : xdg_->life().acked().width ? Size{xdg_->life().acked().width, xdg_->life().acked().height} : Size{};
+    // Detached (no Activity yet, or stopped): keep the size the client last agreed to.
+    const Configure& acked = xdg_->life().acked();
+    Size size = w.isAttached ? w.logicalSize() : Size{acked.width, acked.height};
     c.width = size.width;
     c.height = size.height;
     const std::pair<bool, ToplevelState> flags[] = {

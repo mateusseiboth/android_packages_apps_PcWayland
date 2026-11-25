@@ -1,0 +1,8 @@
+# The test client never destroys its proxies: libwayland-client frees them only one by one.
+{
+   test-client-proxies
+   Memcheck:Leak
+   match-leak-kinds: definite
+   ...
+   fun:proxy_create
+}
