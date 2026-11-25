@@ -6,7 +6,7 @@
 
 CXX ?= c++
 CXXFLAGS ?= -O1 -g -Wall -Wextra -Werror -std=c++20
-CXXFLAGS += -I. -I$(BUILD)/gen
+CXXFLAGS += -Wno-missing-field-initializers -I. -I$(BUILD)/gen
 BUILD := build
 SCANNER := wayland-scanner
 PROTOCOLS := $(wildcard ../protocol/*.xml)
