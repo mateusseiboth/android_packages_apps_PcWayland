@@ -1,0 +1,31 @@
+package org.lineageos.pcwayland.core
+
+/** One launcher entry: a Linux app of one container. */
+data class AppShortcut(val id: String, val label: String, val app: LinuxApp) {
+    companion object {
+        fun idOf(app: LinuxApp) = "${app.container}/${app.id}"
+
+        /** (container, app id) of a shortcut id, or null for ids that are not ours. */
+        fun split(id: String): Pair<String, String>? {
+            val slash = id.indexOf('/')
+            if (slash <= 0 || slash == id.length - 1) return null
+            return id.substring(0, slash) to id.substring(slash + 1)
+        }
+    }
+}
+
+/** What the launcher should show next: every graphical app, and the old entries to take away. */
+data class ShortcutPlan(val publish: List<AppShortcut>, val remove: Set<String>) {
+    companion object {
+        fun of(apps: List<LinuxApp>, published: Set<String>): ShortcutPlan {
+            val graphical = apps.filter { !it.isTerminal && it.argv.isNotEmpty() }
+            val repeatedNames = graphical.groupBy { it.name }.filterValues { it.size > 1 }.keys
+            val shortcuts = graphical
+                .map { AppShortcut(AppShortcut.idOf(it), labelOf(it, it.name in repeatedNames), it) }
+                .sortedBy { it.label.lowercase() }
+            return ShortcutPlan(shortcuts, published - shortcuts.map { it.id }.toSet())
+        }
+
+        private fun labelOf(app: LinuxApp, isRepeated: Boolean) = if (isRepeated) "${app.name} (${app.container})" else app.name
+    }
+}
