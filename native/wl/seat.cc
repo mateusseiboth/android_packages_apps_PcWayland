@@ -1,0 +1,624 @@
+#include "wl/seat.h"
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <wayland-server-protocol.h>
+#include <xkbcommon/xkbcommon.h>
+
+#include <algorithm>
+#include <cstring>
+
+#include "core/cursor.h"
+#include "pointer-constraints-unstable-v1-server-protocol.h"
+#include "relative-pointer-unstable-v1-server-protocol.h"
+#include "wl/server.h"
+#include "wl/surface.h"
+#include "wl/xdg.h"
+
+namespace pcwl {
+
+// ---- cursor surfaces ----
+
+class CursorRole : public SurfaceRole {
+public:
+    CursorRole(Seat& seat, Surface& surface) : seat_(seat), surface_(&surface) {}
+    void onCommit(Surface&) override {
+        hotspotX_ -= surface_->lastOffsetX();
+        hotspotY_ -= surface_->lastOffsetY();
+        seat_.onCursorCommitted(*this);
+    }
+    void onSurfaceDestroyed() override {
+        std::erase(seat_.cursors(), this);
+        delete this;
+    }
+    Surface* surface() const { return surface_; }
+    void setHotspot(int32_t x, int32_t y) {
+        hotspotX_ = x;
+        hotspotY_ = y;
+    }
+    std::optional<CursorImage> image() const {
+        Buffer* buffer = surface_->hasContent() ? surface_->buffer() : nullptr;
+        if (!buffer) return std::nullopt;
+        CursorImage image;
+        image.width = buffer->width();
+        image.height = buffer->height();
+        image.scale = surface_->bufferScale();
+        image.hotspotX = hotspotX_ * image.scale;
+        image.hotspotY = hotspotY_ * image.scale;
+        buffer->readShm([&](const uint8_t* data, int32_t stride) {
+            image.pixels = cursorPixelsOf(data, stride, image.width, image.height, buffer->drmFormat());
+        });
+        if (image.pixels.empty()) return std::nullopt;
+        return image;
+    }
+
+private:
+    Seat& seat_;
+    Surface* surface_;
+    int32_t hotspotX_ = 0;
+    int32_t hotspotY_ = 0;
+};
+
+// ---- pointer constraints ----
+
+class PointerConstraint {
+public:
+    wl_resource* resource = nullptr;
+    Surface* surface = nullptr;
+    bool isLock = true;
+    bool isPersistent = false;
+    bool isActive = false;
+    bool isUsedUp = false;
+    std::optional<Region> region;
+    wl_listener surfaceDestroyed{};
+};
+
+namespace {
+
+constexpr uint32_t kSeatVersion = 9;
+constexpr uint32_t kRelativePointerVersion = 1;
+constexpr uint32_t kConstraintsVersion = 1;
+
+Seat& seatOf(wl_resource* r) { return *static_cast<Seat*>(wl_resource_get_user_data(r)); }
+
+void destroyRequest(wl_client*, wl_resource* r) { wl_resource_destroy(r); }
+
+void removeFromSeat(wl_resource* r) {
+    auto* seat = static_cast<Seat*>(wl_resource_get_user_data(r));
+    if (seat) seat->removeResource(r);
+}
+
+// wl_pointer
+void pointerSetCursor(wl_client* client, wl_resource* r, uint32_t, wl_resource* surfaceResource,
+                      int32_t x, int32_t y) {
+    Seat& seat = seatOf(r);
+    Surface* focus = seat.pointerFocus();
+    if (!focus || focus->client() != client) return;
+    if (!surfaceResource) {
+        seat.server().scene().onCursor(seat.pointerWindow(), std::nullopt);
+        return;
+    }
+    Surface* surface = Surface::from(surfaceResource);
+    auto* cursor = dynamic_cast<CursorRole*>(surface->role());
+    if (!cursor) {
+        cursor = new CursorRole(seat, *surface);
+        if (!surface->assignRole("wl_pointer-cursor", cursor, r, WL_POINTER_ERROR_ROLE)) {
+            delete cursor;
+            return;
+        }
+        seat.cursors().push_back(cursor);
+    }
+    cursor->setHotspot(x, y);
+    seat.onCursorCommitted(*cursor);
+}
+
+const struct wl_pointer_interface kPointerImpl = {pointerSetCursor, destroyRequest};
+const struct wl_keyboard_interface kKeyboardImpl = {destroyRequest};
+
+// wl_seat
+void seatGetPointer(wl_client* client, wl_resource* r, uint32_t id) {
+    wl_resource* resource = wl_resource_create(client, &wl_pointer_interface, wl_resource_get_version(r), id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &kPointerImpl, &seatOf(r), removeFromSeat);
+    seatOf(r).addPointer(resource);
+}
+
+void seatGetKeyboard(wl_client* client, wl_resource* r, uint32_t id) {
+    wl_resource* resource = wl_resource_create(client, &wl_keyboard_interface, wl_resource_get_version(r), id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &kKeyboardImpl, &seatOf(r), removeFromSeat);
+    seatOf(r).addKeyboard(resource);
+}
+
+void seatGetTouch(wl_client*, wl_resource* r, uint32_t) {
+    wl_resource_post_error(r, WL_SEAT_ERROR_MISSING_CAPABILITY, "no touch screen");
+}
+
+const struct wl_seat_interface kSeatImpl = {seatGetPointer, seatGetKeyboard, seatGetTouch, destroyRequest};
+
+void bindSeat(wl_client* client, void* data, uint32_t version, uint32_t id) {
+    wl_resource* resource = wl_resource_create(client, &wl_seat_interface, int(version), id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &kSeatImpl, data, nullptr);
+    wl_seat_send_capabilities(resource, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+    if (version >= WL_SEAT_NAME_SINCE_VERSION) wl_seat_send_name(resource, "seat0");
+}
+
+// zwp_relative_pointer_manager_v1
+const struct zwp_relative_pointer_v1_interface kRelativePointerImpl = {destroyRequest};
+
+void relativeGetPointer(wl_client* client, wl_resource* r, uint32_t id, wl_resource*) {
+    wl_resource* resource = wl_resource_create(client, &zwp_relative_pointer_v1_interface, 1, id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &kRelativePointerImpl, &seatOf(r), removeFromSeat);
+    seatOf(r).addRelativePointer(resource);
+}
+
+const struct zwp_relative_pointer_manager_v1_interface kRelativeManagerImpl = {destroyRequest,
+                                                                               relativeGetPointer};
+
+void bindRelativeManager(wl_client* client, void* data, uint32_t version, uint32_t id) {
+    wl_resource* resource =
+        wl_resource_create(client, &zwp_relative_pointer_manager_v1_interface, int(version), id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &kRelativeManagerImpl, data, nullptr);
+}
+
+// zwp_pointer_constraints_v1
+PointerConstraint* constraintOfResource(wl_resource* r) {
+    return static_cast<PointerConstraint*>(wl_resource_get_user_data(r));
+}
+
+void constraintSetRegion(wl_client*, wl_resource* r, wl_resource* region) {
+    PointerConstraint* c = constraintOfResource(r);
+    if (!c) return;
+    const Region* value = regionOf(region);
+    c->region = value ? std::optional<Region>(*value) : std::nullopt;
+}
+
+void lockedSetHint(wl_client*, wl_resource*, wl_fixed_t, wl_fixed_t) {}
+
+const struct zwp_locked_pointer_v1_interface kLockedImpl = {destroyRequest, lockedSetHint,
+                                                            constraintSetRegion};
+const struct zwp_confined_pointer_v1_interface kConfinedImpl = {destroyRequest, constraintSetRegion};
+
+void createConstraint(wl_client* client, wl_resource* r, uint32_t id, wl_resource* surfaceResource,
+                      wl_resource* region, uint32_t lifetime, bool isLock) {
+    Seat& seat = seatOf(r);
+    Surface* surface = Surface::from(surfaceResource);
+    if (seat.constraintOf(surface)) {
+        wl_resource_post_error(r, ZWP_POINTER_CONSTRAINTS_V1_ERROR_ALREADY_CONSTRAINED,
+                               "the surface already has a constraint");
+        return;
+    }
+    const wl_interface* interface = isLock ? &zwp_locked_pointer_v1_interface : &zwp_confined_pointer_v1_interface;
+    wl_resource* resource = wl_resource_create(client, interface, 1, id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    auto* c = new PointerConstraint();
+    c->resource = resource;
+    c->surface = surface;
+    c->isLock = isLock;
+    c->isPersistent = lifetime == ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT;
+    const Region* value = regionOf(region);
+    if (value) c->region = *value;
+    const void* impl = isLock ? static_cast<const void*>(&kLockedImpl) : static_cast<const void*>(&kConfinedImpl);
+    wl_resource_set_implementation(resource, impl, c, [](wl_resource* res) {
+        PointerConstraint* gone = constraintOfResource(res);
+        Seat* owner = gone->surface ? &gone->surface->server().seat() : nullptr;
+        if (owner) owner->removeConstraint(gone);
+        if (gone->surface) wl_list_remove(&gone->surfaceDestroyed.link);
+        delete gone;
+    });
+    c->surfaceDestroyed.notify = [](wl_listener* l, void*) {
+        PointerConstraint* owner = wl_container_of(l, owner, surfaceDestroyed);
+        wl_list_remove(&owner->surfaceDestroyed.link);
+        owner->surface->server().seat().removeConstraint(owner);
+        owner->surface = nullptr;
+    };
+    wl_resource_add_destroy_listener(surfaceResource, &c->surfaceDestroyed);
+    seat.addConstraint(c);
+}
+
+void constraintsLock(wl_client* client, wl_resource* r, uint32_t id, wl_resource* surface, wl_resource*,
+                     wl_resource* region, uint32_t lifetime) {
+    createConstraint(client, r, id, surface, region, lifetime, true);
+}
+
+void constraintsConfine(wl_client* client, wl_resource* r, uint32_t id, wl_resource* surface, wl_resource*,
+                        wl_resource* region, uint32_t lifetime) {
+    createConstraint(client, r, id, surface, region, lifetime, false);
+}
+
+const struct zwp_pointer_constraints_v1_interface kConstraintsImpl = {destroyRequest, constraintsLock,
+                                                                      constraintsConfine};
+
+void bindConstraints(wl_client* client, void* data, uint32_t version, uint32_t id) {
+    wl_resource* resource = wl_resource_create(client, &zwp_pointer_constraints_v1_interface, int(version), id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &kConstraintsImpl, data, nullptr);
+}
+
+void appendKey(wl_array* keys, uint32_t key) {
+    *static_cast<uint32_t*>(wl_array_add(keys, sizeof key)) = key;
+}
+
+}  // namespace
+
+// ---- Seat ----
+
+Seat::Seat(Server& server) : server_(server) {
+    global_ = wl_global_create(server.display(), &wl_seat_interface, kSeatVersion, this, bindSeat);
+    wl_global_create(server.display(), &zwp_relative_pointer_manager_v1_interface, kRelativePointerVersion,
+                     this, bindRelativeManager);
+    wl_global_create(server.display(), &zwp_pointer_constraints_v1_interface, kConstraintsVersion, this,
+                     bindConstraints);
+    xkbContext_ = xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES);
+    setKeymap(buildKeymapText({}));
+}
+
+Seat::~Seat() {
+    for (CursorRole* cursor : cursors_) cursor->surface()->clearRole(cursor);
+    for (CursorRole* cursor : cursors_) delete cursor;
+    if (xkbState_) xkb_state_unref(xkbState_);
+    if (xkbKeymap_) xkb_keymap_unref(xkbKeymap_);
+    if (xkbContext_) xkb_context_unref(xkbContext_);
+    if (keymapFd_ >= 0) close(keymapFd_);
+}
+
+template <typename F>
+void Seat::forPointers(wl_client* client, F send) {
+    for (wl_resource* r : pointers_) {
+        if (wl_resource_get_client(r) == client) send(r);
+    }
+}
+
+template <typename F>
+void Seat::forKeyboards(wl_client* client, F send) {
+    for (wl_resource* r : keyboards_) {
+        if (wl_resource_get_client(r) == client) send(r);
+    }
+}
+
+void Seat::addPointer(wl_resource* r) {
+    pointers_.push_back(r);
+    if (pointerFocus_ && pointerFocus_->client() == wl_resource_get_client(r)) {
+        wl_pointer_send_enter(r, server_.nextSerial(), pointerFocus_->resource(),
+                              wl_fixed_from_double(pointerX_), wl_fixed_from_double(pointerY_));
+        if (wl_resource_get_version(r) >= WL_POINTER_FRAME_SINCE_VERSION) wl_pointer_send_frame(r);
+    }
+}
+
+void Seat::addKeyboard(wl_resource* r) {
+    keyboards_.push_back(r);
+    wl_keyboard_send_keymap(r, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, keymapFd_, keymapSize_);
+    if (wl_resource_get_version(r) >= WL_KEYBOARD_REPEAT_INFO_SINCE_VERSION) {
+        wl_keyboard_send_repeat_info(r, server_.config().repeatRate, server_.config().repeatDelayMs);
+    }
+    if (keyboardFocus_ && keyboardFocus_->client() == wl_resource_get_client(r)) {
+        wl_array keys;
+        wl_array_init(&keys);
+        for (uint32_t key : pressedKeys_) appendKey(&keys, key);
+        wl_keyboard_send_enter(r, server_.nextSerial(), keyboardFocus_->resource(), &keys);
+        wl_array_release(&keys);
+        wl_keyboard_send_modifiers(r, server_.nextSerial(), mods_[0], mods_[1], mods_[2], mods_[3]);
+    }
+}
+
+void Seat::addRelativePointer(wl_resource* r) { relativePointers_.push_back(r); }
+
+void Seat::removeResource(wl_resource* r) {
+    std::erase(pointers_, r);
+    std::erase(keyboards_, r);
+    std::erase(relativePointers_, r);
+}
+
+void Seat::addConstraint(PointerConstraint* c) {
+    constraints_.push_back(c);
+    updateConstraint();
+}
+
+void Seat::removeConstraint(PointerConstraint* c) {
+    if (activeConstraint_ == c) {
+        activeConstraint_ = nullptr;
+        server_.scene().onPointerLock(pointerWindow_, false);
+    }
+    std::erase(constraints_, c);
+}
+
+PointerConstraint* Seat::constraintOf(const Surface* surface) const {
+    auto found = std::find_if(constraints_.begin(), constraints_.end(),
+                              [surface](PointerConstraint* c) { return c->surface == surface; });
+    return found == constraints_.end() ? nullptr : *found;
+}
+
+bool Seat::setKeymap(const std::string& text) {
+    xkb_keymap* keymap = xkb_keymap_new_from_string(xkbContext_, text.c_str(), XKB_KEYMAP_FORMAT_TEXT_V1,
+                                                    XKB_KEYMAP_COMPILE_NO_FLAGS);
+    if (!keymap) return false;
+    char* serialized = xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1);
+    uint32_t size = uint32_t(std::strlen(serialized) + 1);
+    int fd = memfd_create("pc-wayland-keymap", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    bool written = fd >= 0 && write(fd, serialized, size) == ssize_t(size);
+    free(serialized);
+    if (!written) {
+        if (fd >= 0) close(fd);
+        xkb_keymap_unref(keymap);
+        return false;
+    }
+    fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL);
+    if (xkbState_) xkb_state_unref(xkbState_);
+    if (xkbKeymap_) xkb_keymap_unref(xkbKeymap_);
+    if (keymapFd_ >= 0) close(keymapFd_);
+    xkbKeymap_ = keymap;
+    xkbState_ = xkb_state_new(keymap);
+    keymapFd_ = fd;
+    keymapSize_ = size;
+    std::fill(std::begin(mods_), std::end(mods_), 0);
+    for (wl_resource* r : keyboards_) {
+        wl_keyboard_send_keymap(r, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, keymapFd_, keymapSize_);
+    }
+    return true;
+}
+
+Seat::Hit Seat::hitTest(Window& window, double x, double y) const {
+    std::vector<TreeEntry> tree = window.tree();
+    for (auto it = tree.rbegin(); it != tree.rend(); ++it) {
+        if (!it->isVisible) continue;
+        double localX = x - it->windowX;
+        double localY = y - it->windowY;
+        if (it->surface->acceptsInput(localX, localY)) return {it->surface, localX, localY};
+    }
+    return {};
+}
+
+void Seat::setPointerFocus(Window* window, const Hit& hit) {
+    if (hit.surface == pointerFocus_) return;
+    if (pointerFocus_) {
+        wl_client* old = pointerFocus_->client();
+        uint32_t serial = server_.nextSerial();
+        forPointers(old, [&](wl_resource* r) { wl_pointer_send_leave(r, serial, pointerFocus_->resource()); });
+        sendPointerFrame(old);
+    }
+    pointerFocus_ = hit.surface;
+    pointerWindow_ = window ? window->id() : 0;
+    if (pointerFocus_) {
+        uint32_t serial = server_.nextSerial();
+        forPointers(pointerFocus_->client(), [&](wl_resource* r) {
+            wl_pointer_send_enter(r, serial, pointerFocus_->resource(), wl_fixed_from_double(hit.x),
+                                  wl_fixed_from_double(hit.y));
+        });
+    }
+    updateConstraint();
+}
+
+void Seat::sendPointerFrame(wl_client* client) {
+    forPointers(client, [](wl_resource* r) {
+        if (wl_resource_get_version(r) >= WL_POINTER_FRAME_SINCE_VERSION) wl_pointer_send_frame(r);
+    });
+}
+
+void Seat::pointerMotion(WindowId id, double xPx, double yPx, uint32_t timeMs) {
+    Window* window = server_.findWindow(id);
+    if (!window) return;
+    double density = server_.config().density;
+    Hit hit = hitTest(*window, xPx / density, yPx / density);
+    setPointerFocus(window, hit);
+    if (!pointerFocus_) return;
+    pointerX_ = hit.x;
+    pointerY_ = hit.y;
+    forPointers(pointerFocus_->client(), [&](wl_resource* r) {
+        wl_pointer_send_motion(r, timeMs, wl_fixed_from_double(hit.x), wl_fixed_from_double(hit.y));
+    });
+    sendPointerFrame(pointerFocus_->client());
+    updateConstraint();
+}
+
+bool Seat::isInsideGrab(Surface* surface) const {
+    return std::any_of(grabs_.begin(), grabs_.end(), [surface](XdgPopup* popup) {
+        return popup->xdg() && popup->xdg()->surface() && surface &&
+               popup->xdg()->surface()->isAncestorOf(surface);
+    });
+}
+
+void Seat::dismissGrabs() {
+    std::vector<XdgPopup*> grabs = grabs_;
+    for (auto it = grabs.rbegin(); it != grabs.rend(); ++it) (*it)->dismiss();
+    grabs_.clear();
+    updateKeyboardFocus();
+}
+
+void Seat::pointerButton(WindowId id, uint32_t button, bool isPressed, uint32_t timeMs) {
+    auto swallowed = std::find(swallowedButtons_.begin(), swallowedButtons_.end(), button);
+    if (!isPressed && swallowed != swallowedButtons_.end()) {
+        swallowedButtons_.erase(swallowed);
+        return;
+    }
+    if (isPressed && !grabs_.empty() && !isInsideGrab(pointerFocus_)) {
+        dismissGrabs();
+        swallowedButtons_.push_back(button);
+        return;
+    }
+    if (!pointerFocus_ || pointerWindow_ != id) return;
+    uint32_t serial = server_.nextSerial();
+    uint32_t state = isPressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
+    forPointers(pointerFocus_->client(), [&](wl_resource* r) { wl_pointer_send_button(r, serial, timeMs, button, state); });
+    sendPointerFrame(pointerFocus_->client());
+}
+
+void Seat::pointerAxis(WindowId id, uint32_t axis, double value, int32_t value120, uint32_t source,
+                       uint32_t timeMs) {
+    if (!pointerFocus_ || pointerWindow_ != id) return;
+    forPointers(pointerFocus_->client(), [&](wl_resource* r) {
+        int version = wl_resource_get_version(r);
+        if (version >= WL_POINTER_AXIS_SOURCE_SINCE_VERSION) wl_pointer_send_axis_source(r, source);
+        if (value120 && version >= WL_POINTER_AXIS_VALUE120_SINCE_VERSION) {
+            wl_pointer_send_axis_value120(r, axis, value120);
+        } else if (value120 && version >= WL_POINTER_AXIS_DISCRETE_SINCE_VERSION) {
+            wl_pointer_send_axis_discrete(r, axis, value120 / 120);
+        }
+        wl_pointer_send_axis(r, timeMs, axis, wl_fixed_from_double(value));
+    });
+    sendPointerFrame(pointerFocus_->client());
+}
+
+void Seat::pointerLeave(WindowId id) {
+    if (pointerWindow_ != id) return;
+    setPointerFocus(nullptr, {});
+}
+
+void Seat::relativeMotion(WindowId id, double dx, double dy, double dxRaw, double dyRaw, uint64_t timeUs) {
+    if (!pointerFocus_ || pointerWindow_ != id) return;
+    wl_client* client = pointerFocus_->client();
+    double density = server_.config().density;
+    for (wl_resource* r : relativePointers_) {
+        if (wl_resource_get_client(r) != client) continue;
+        zwp_relative_pointer_v1_send_relative_motion(
+            r, uint32_t(timeUs >> 32), uint32_t(timeUs), wl_fixed_from_double(dx / density),
+            wl_fixed_from_double(dy / density), wl_fixed_from_double(dxRaw / density),
+            wl_fixed_from_double(dyRaw / density));
+    }
+    sendPointerFrame(client);
+}
+
+void Seat::sendModifiers(wl_client* client) {
+    uint32_t serial = server_.nextSerial();
+    forKeyboards(client, [&](wl_resource* r) {
+        wl_keyboard_send_modifiers(r, serial, mods_[0], mods_[1], mods_[2], mods_[3]);
+    });
+}
+
+void Seat::key(WindowId id, uint32_t evdevCode, bool isPressed, uint32_t timeMs) {
+    auto known = std::find(pressedKeys_.begin(), pressedKeys_.end(), evdevCode);
+    if (isPressed == (known != pressedKeys_.end())) return;
+    if (isPressed) pressedKeys_.push_back(evdevCode);
+    if (!isPressed) pressedKeys_.erase(known);
+    xkb_state_update_key(xkbState_, evdevCode + 8, isPressed ? XKB_KEY_DOWN : XKB_KEY_UP);
+    uint32_t mods[4] = {
+        xkb_state_serialize_mods(xkbState_, XKB_STATE_MODS_DEPRESSED),
+        xkb_state_serialize_mods(xkbState_, XKB_STATE_MODS_LATCHED),
+        xkb_state_serialize_mods(xkbState_, XKB_STATE_MODS_LOCKED),
+        xkb_state_serialize_layout(xkbState_, XKB_STATE_LAYOUT_EFFECTIVE),
+    };
+    bool modsChanged = std::memcmp(mods, mods_, sizeof mods) != 0;
+    std::memcpy(mods_, mods, sizeof mods);
+    if (!keyboardFocus_ || keyboardWindow_ != id) return;
+    uint32_t serial = server_.nextSerial();
+    uint32_t state = isPressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED;
+    forKeyboards(keyboardFocus_->client(), [&](wl_resource* r) { wl_keyboard_send_key(r, serial, timeMs, evdevCode, state); });
+    if (modsChanged) sendModifiers(keyboardFocus_->client());
+}
+
+void Seat::setKeyboardFocus(WindowId id, bool isFocused) {
+    if (isFocused) keyboardWindow_ = id;
+    if (!isFocused && keyboardWindow_ == id) keyboardWindow_ = 0;
+    updateKeyboardFocus();
+    updateConstraint();
+}
+
+void Seat::updateKeyboardFocus() {
+    Window* window = server_.findWindow(keyboardWindow_);
+    Surface* target = window && window->isMapped() ? window->surface() : nullptr;
+    for (XdgPopup* popup : grabs_) {
+        if (popup->xdg() && popup->xdg()->windowOf() == window && popup->xdg()->surface()) {
+            target = popup->xdg()->surface();
+        }
+    }
+    setKeyboardSurface(target);
+}
+
+void Seat::setKeyboardSurface(Surface* surface) {
+    if (surface == keyboardFocus_) return;
+    if (keyboardFocus_) {
+        uint32_t serial = server_.nextSerial();
+        forKeyboards(keyboardFocus_->client(), [&](wl_resource* r) {
+            wl_keyboard_send_leave(r, serial, keyboardFocus_->resource());
+        });
+    }
+    keyboardFocus_ = surface;
+    if (!keyboardFocus_) return;
+    wl_array keys;
+    wl_array_init(&keys);
+    for (uint32_t key : pressedKeys_) appendKey(&keys, key);
+    uint32_t serial = server_.nextSerial();
+    forKeyboards(keyboardFocus_->client(), [&](wl_resource* r) {
+        wl_keyboard_send_enter(r, serial, keyboardFocus_->resource(), &keys);
+    });
+    wl_array_release(&keys);
+    sendModifiers(keyboardFocus_->client());
+}
+
+void Seat::addPopupGrab(XdgPopup& popup) {
+    grabs_.push_back(&popup);
+    updateKeyboardFocus();
+}
+
+void Seat::onPopupUnmapped(XdgPopup& popup) {
+    auto found = std::find(grabs_.begin(), grabs_.end(), &popup);
+    if (found == grabs_.end()) return;
+    grabs_.erase(found);
+    updateKeyboardFocus();
+}
+
+void Seat::onSurfaceGone(Surface& surface) {
+    if (pointerFocus_ && surface.isAncestorOf(pointerFocus_)) {
+        pointerFocus_ = nullptr;
+        pointerWindow_ = 0;
+        updateConstraint();
+    }
+    if (keyboardFocus_ && surface.isAncestorOf(keyboardFocus_)) keyboardFocus_ = nullptr;
+}
+
+void Seat::onCursorCommitted(CursorRole& cursor) {
+    ResourceList callbacks;
+    cursor.surface()->moveFrameCallbacksTo(callbacks);
+    uint32_t now = server_.nowMs();
+    callbacks.consume([now](wl_resource* r) { wl_callback_send_done(r, now); });
+    cursor.surface()->markBufferCopied();
+    if (!pointerFocus_ || pointerFocus_->client() != cursor.surface()->client()) return;
+    server_.scene().onCursor(pointerWindow_, cursor.image());
+}
+
+void Seat::onConstraintChanged() { updateConstraint(); }
+
+void Seat::updateConstraint() {
+    PointerConstraint* wanted = pointerFocus_ ? constraintOf(pointerFocus_) : nullptr;
+    bool isEligible = wanted && wanted->isLock && !wanted->isUsedUp && pointerWindow_ == keyboardWindow_ &&
+                      (!wanted->region || wanted->region->contains(pointerX_, pointerY_));
+    PointerConstraint* next = isEligible ? wanted : nullptr;
+    if (next == activeConstraint_) return;
+    if (activeConstraint_) {
+        activeConstraint_->isActive = false;
+        activeConstraint_->isUsedUp = !activeConstraint_->isPersistent;
+        zwp_locked_pointer_v1_send_unlocked(activeConstraint_->resource);
+        server_.scene().onPointerLock(pointerWindow_, false);
+    }
+    activeConstraint_ = next;
+    if (!next) return;
+    next->isActive = true;
+    zwp_locked_pointer_v1_send_locked(next->resource);
+    server_.scene().onPointerLock(pointerWindow_, true);
+}
+
+}  // namespace pcwl

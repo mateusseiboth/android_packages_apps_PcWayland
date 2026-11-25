@@ -1,0 +1,78 @@
+// What the protocol side asks of the presenter: one Android window per toplevel and one layer per
+// surface. android/ implements it with Activities and ASurfaceControls; tests record the calls.
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/region.h"
+#include "core/scale.h"
+
+namespace pcwl {
+
+class Buffer;
+
+using WindowId = uint32_t;
+using NodeId = uint32_t;
+
+struct WindowInfo {
+    std::string title;
+    std::string appId;
+    WindowId parent = 0;
+    Size size;  // the window geometry in logical coordinates
+    Size minSize;
+    Size maxSize;
+};
+
+enum class WindowRequest { Fullscreen, ExitFullscreen, Minimize, Maximize, ExitMaximize };
+
+// One surface of a window's tree, as it should look after the commit. Positions are logical and
+// relative to the parent node (the window's content origin for the root).
+struct NodeState {
+    NodeId id = 0;
+    NodeId parent = 0;  // 0: the window itself
+    int32_t x = 0;
+    int32_t y = 0;
+    int32_t z = 0;  // among siblings; below zero is under the parent
+    bool isVisible = false;
+    Buffer* buffer = nullptr;
+    bool hasNewBuffer = false;
+    SurfaceContent content;
+    Region damage;  // buffer pixels, only with hasNewBuffer
+    Region opaque;  // logical
+};
+
+struct WindowFrame {
+    WindowId window = 0;
+    uint64_t frameId = 0;
+    std::vector<NodeState> nodes;  // parents before children
+    std::vector<NodeId> removed;
+};
+
+struct CursorImage {
+    int32_t width = 0;
+    int32_t height = 0;
+    int32_t hotspotX = 0;  // pixels of the image
+    int32_t hotspotY = 0;
+    int32_t scale = 1;
+    std::vector<uint32_t> pixels;  // 0xAARRGGBB, not premultiplied
+};
+
+class Scene {
+public:
+    virtual ~Scene() = default;
+    virtual void onWindowMapped(WindowId window, const WindowInfo& info) = 0;
+    virtual void onWindowChanged(WindowId window, const WindowInfo& info) = 0;
+    virtual void onWindowUnmapped(WindowId window) = 0;
+    virtual void onWindowRequest(WindowId window, WindowRequest request) = 0;
+    // Shows the frame; the presenter reports back through Server::onFrameLatched and
+    // Server::onFramePresented, and unlocks every buffer it no longer reads.
+    virtual void present(const WindowFrame& frame) = 0;
+    virtual void onCursor(WindowId window, const std::optional<CursorImage>& image) = 0;
+    virtual void onPointerLock(WindowId window, bool isLocked) = 0;
+};
+
+}  // namespace pcwl
