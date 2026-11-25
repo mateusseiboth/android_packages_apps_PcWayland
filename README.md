@@ -11,9 +11,10 @@ Phase 2 of Linux apps. Text input (IME), the clipboard, drag and drop, touch and
 
 ## Usage
 
-- The **Linux apps** entry of the launcher lists every graphical app of every container (from the
-  desktop files the containers ship). Click one to run it. The same apps are the entry's shortcuts:
-  long press or right click it in the launcher or the taskbar, or drag a shortcut to the desktop.
+- Every graphical app of every container (from the desktop files the containers ship) is an app of
+  its own in the launcher's app list and the taskbar's launcher panel, with its name and icon. Click it
+  to run it, pin it to the taskbar or drag it to the desktop like any app. Containers are managed in
+  Terminal.
 - An app's windows open as normal Android windows. The caption's close button asks the app to close
   (it may ask to save first); an app that keeps its window gets it back.
 - Apps started from a Terminal shell open their windows the same way: pc-containerd starts every
@@ -99,12 +100,21 @@ Cursor surfaces become a `PointerIcon`.
 ### Launcher entries
 
 Android's launcher lists activities, and an app cannot add activities at run time (activity-aliases are
-fixed in the manifest, labels and icons included). So each Linux app is a **dynamic shortcut** of the
-**Linux apps** entry (`ShortcutManager.setDynamicShortcuts`): Launcher3 shows it in the entry's menu in
-the app list and the taskbar, it can be dragged to the desktop (pinned), and the entry itself lists all
-apps. Running windows show in the taskbar and Overview with their own title and icon. The list comes
-from pc-containerd (`list`, then `apps` and `icon` for each container) at start, every 10 minutes and
-when the entry opens. Launching asks pc-containerd to `exec` the app's argv (field codes already
+fixed in the manifest, labels and icons included). So each Linux app is a **dynamic shortcut**
+(`ShortcutManager.setDynamicShortcuts`) with the category `org.lineageos.pcwayland.category.LINUX_APP`,
+and our Launcher3 (`src/com/android/launcher3/model/LinuxApps.kt`) lists every shortcut of that
+category as an app of its own: All Apps, the taskbar's launcher panel and search show it with its
+label and icon, a click starts it through `LauncherApps.startShortcut`, and pinning it to the taskbar or
+the desktop places the shortcut itself (Launcher3 pins it in ShortcutManager). Shortcuts were chosen
+over a ContentProvider of our own because the launcher already reads, caches, pins and launches them,
+with permissions the platform checks; nothing new crosses between the apps.
+
+ShortcutManager takes a limited number of shortcuts per launcher activity (usually 15), so the
+shortcuts are spread over `AppsActivity` and seven activity-aliases (`LinuxApps1`...`LinuxApps7`): about
+120 apps. Launcher3 hides all of PcWayland's own launcher activities; other launchers would show them,
+and `AppsActivity` is still a plain list of the Linux apps. Running windows show in the taskbar and
+Overview with their own title and icon. The list comes from pc-containerd (`list`, then `apps` and
+`icon` for each container) at start and every 2 minutes, and is published only when it changed. Launching asks pc-containerd to `exec` the app's argv (field codes already
 removed by the daemon; `core/DesktopExec.kt` parses the Exec line when there is no argv) with the
 Wayland environment (`core/Launch.kt`). Only apps the catalog knows run: no argv travels in an intent.
 
@@ -115,8 +125,8 @@ one process per Android user (HSUM: user 10 and up; nothing runs for the headles
 pc-containerd makes `/data/misc/pc-wayland/<user>` (owner: that user's system uid, 0711) and bind-mounts
 it as `/run/pc-wayland` in every container. The compositor puts `wayland-0` there with mode 0666, since
 container users are mapped uids (2147500000 + user * 100000 + n), and holds `wayland-0.lock`. Until the
-folder exists (no container started yet) the service tries again every 5 s; launching an app starts its
-container first when the compositor is not serving yet.
+folder exists the service connects to pc-containerd (which makes the folder for the connecting user)
+and tries again every 5 s.
 
 ## Protocols
 
@@ -147,7 +157,7 @@ comes from `external/wayland`.
 | `native/core` | Plain C++: regions, xdg configure/ack rules, popup positioning, scale math, keymap text, formats and modifiers, minigbm handle, dmabuf checks, shm copy damage, cursor pixels, socket, task queue |
 | `native/wl` | The Wayland server: surfaces and subsurfaces, xdg-shell, decorations, seat, outputs and friends, linux-dmabuf; `Scene` is what it asks of Android |
 | `native/android` | The `Scene` on Android (`Presenter`), buffer import, EGL formats, the compositor thread, JNI |
-| `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines, shortcut plan, key layouts, pointer mapping, launch bounds |
+| `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines, shortcut plan, key layouts, pointer mapping, launch bounds, SVG icons |
 | `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService` |
 
 ## Tests
@@ -155,7 +165,7 @@ comes from `external/wayland`.
 ```sh
 make -C native test         # 116 C++ tests: core units, and the server driven by a real Wayland client
 make -C native memcheck     # the same under valgrind (leaks and invalid accesses fail)
-core/run_tests.sh           # 40 JUnit tests of core/ (external/kotlinc, JUnit from prebuilts)
+core/run_tests.sh           # 59 JUnit tests of core/ (external/kotlinc, JUnit from prebuilts)
 python3 -m unittest discover -s tests   # UI strings: both languages, placeholders, no em dash
 tools/typecheck_native.sh   # native/ for Android (NDK clang + the tree's newer headers), syntax only
 tools/typecheck.sh          # Kotlin against a previous build's framework.jar
@@ -200,11 +210,12 @@ Clean places to add them:
 
 ## Limits
 
-- Launcher: the Linux apps are shortcuts of one entry, not entries of their own in the app list
-  (an app cannot add launcher activities). The launcher shows up to
-  `ShortcutManager.getMaxShortcutCountPerActivity()` of them (usually 15); the **Linux apps** window
-  lists all. A Launcher3 change that lists our shortcuts as apps would remove this limit.
-- Icons: PNG only; SVG and XPM icons show a letter tile.
+- Launcher: about 120 Linux apps at most (eight holder activities times ShortcutManager's limit). The
+  taskbar groups running windows by package, so all Linux windows count as one running app there.
+- Icons: PNG and SVG (drawn by `core/Svg.kt` and `SvgRenderer`: paths, basic shapes, groups,
+  transforms, fill and stroke, opacity, linear and radial gradients). Group opacity is applied per
+  shape, a radial gradient's focus is ignored, and `use`, clip paths, masks, filters, patterns and text
+  are skipped. XPM icons show a letter tile.
 - A maximize from the client is ignored (no app API); the configure's `maximized` state means the task
   is not freeform.
 - Only one output (the default display); a window that moves to another display keeps its scale.
