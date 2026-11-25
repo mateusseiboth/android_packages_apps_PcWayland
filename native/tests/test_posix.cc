@@ -44,9 +44,26 @@ static void theSocketIsCreatedOpenToEveryone() {
     CHECK(stat((dir + "/wayland-0").c_str(), &st) == 0);
     CHECK_EQ(st.st_mode & 0777, mode_t(0666));
     CHECK(stat(dir.c_str(), &st) == 0);
-    CHECK_EQ(st.st_mode & 0777, mode_t(0755));
+    CHECK_EQ(st.st_mode & 0777, mode_t(0711));
     CHECK(canConnect(dir + "/wayland-0"));
     closeListeningSocket(s);
+}
+
+static void anExistingFolderKeepsItsMode() {
+    // pc-containerd makes the folder (owned by this user's system uid, 0711); the compositor never changes it.
+    std::string dir = makeTempDir();
+    chmod(dir.c_str(), 0751);
+    ListeningSocket s = openListeningSocket(dir, "wayland-0");
+    struct stat st{};
+    CHECK(stat(dir.c_str(), &st) == 0);
+    CHECK_EQ(st.st_mode & 0777, mode_t(0751));
+    closeListeningSocket(s);
+}
+
+static void aMissingParentIsReported() {
+    ListeningSocket s = openListeningSocket("/proc/no-such-folder/10", "wayland-0");
+    CHECK(s.fd < 0);
+    CHECK(s.error.find("socket folder") != std::string::npos);
 }
 
 static void aStaleSocketIsReplaced() {
@@ -88,6 +105,8 @@ static void tasksPostedFromOtherThreadsRunOnTheOwner() {
 int main() {
     RUN(theSocketDirIsPerAndroidUser);
     RUN(theSocketIsCreatedOpenToEveryone);
+    RUN(anExistingFolderKeepsItsMode);
+    RUN(aMissingParentIsReported);
     RUN(aStaleSocketIsReplaced);
     RUN(aRunningCompositorKeepsItsSocket);
     RUN(tasksPostedFromOtherThreadsRunOnTheOwner);

@@ -19,9 +19,11 @@ ListeningSocket failure(ListeningSocket& s, const std::string& what) {
     return s;
 }
 
+// pc-containerd makes the folder for this Android user's system uid; an existing one is used as it is.
+// A missing one is made like pc-containerd would (0711: containers may enter, not list).
 bool ensureDir(const std::string& dir) {
-    if (mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST) return false;
-    return chmod(dir.c_str(), 0755) == 0;
+    if (mkdir(dir.c_str(), 0711) == 0) return chmod(dir.c_str(), 0711) == 0;
+    return errno == EEXIST;
 }
 
 bool bindTo(int fd, const std::string& path) {

@@ -1,7 +1,7 @@
 // The compositor's listening socket: <root>/<android user>/wayland-0, a directory every container
-// bind-mounts as /run/pc-wayland. Container users are mapped uids, not Android app uids, so the
-// directory is world-searchable and the socket world-writable; a lock file keeps a second
-// compositor from stealing a live socket.
+// bind-mounts as /run/pc-wayland. pc-containerd makes the directory (owner: this user's system uid,
+// mode 0711). Container users are mapped uids, not Android app uids, so the socket is world-writable;
+// a lock file keeps a second compositor from stealing a live socket.
 #pragma once
 
 #include <string>
