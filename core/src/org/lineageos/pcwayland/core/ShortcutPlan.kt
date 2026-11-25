@@ -16,6 +16,15 @@ data class AppShortcut(val id: String, val label: String, val app: LinuxApp) {
 
 /** What the launcher should show next: every graphical app, and the old entries to take away. */
 data class ShortcutPlan(val publish: List<AppShortcut>, val remove: Set<String>) {
+    /**
+     * ShortcutManager takes a limited number of shortcuts per launcher activity: the app has several
+     * (activity-aliases the launcher hides), each holding up to [perHost] shortcuts.
+     */
+    fun byHost(perHost: Int, hosts: Int): List<List<AppShortcut>> = publish.chunked(perHost.coerceAtLeast(1)).take(hosts)
+
+    /** True when [published] (id to label) already shows exactly these entries. */
+    fun isSameAs(published: Map<String, String>): Boolean = publish.associate { it.id to it.label } == published
+
     companion object {
         fun of(apps: List<LinuxApp>, published: Set<String>): ShortcutPlan {
             val graphical = apps.filter { !it.isTerminal && it.argv.isNotEmpty() }

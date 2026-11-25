@@ -66,13 +66,6 @@ class DaemonClientTest {
     }
 
     @Test
-    fun startingAContainerNamesIt() {
-        val transport = ScriptedTransport("""{"id":1,"ok":true,"state":"running"}""")
-        assertEquals(DaemonResult.Ok(Unit), DaemonClient(transport).start("debian"))
-        assertEquals(mapOf("id" to 1L, "cmd" to "start", "name" to "debian"), Json.parse(transport.sent.single().trim()))
-    }
-
-    @Test
     fun iconsComeWithTheirFd() {
         val transport = ScriptedTransport("""{"id":1,"ok":true,"fd":true,"format":"png","size":10}""")
         transport.fdForNext = "fd7"

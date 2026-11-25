@@ -44,10 +44,13 @@ class CompositorService : Service() {
         super.onDestroy()
     }
 
-    // pc-containerd makes the socket folder; until it exists (no container started yet) keep trying.
+    // pc-containerd makes the socket folder when this user's system uid connects: connect, then serve.
     private fun tryStart() {
         if (app.ensureCompositor()) return
-        main.postDelayed(::tryStart, RETRY_MS)
+        Thread {
+            DaemonConnection.withClient { it.containers() }
+            main.post { if (!app.ensureCompositor()) main.postDelayed(::tryStart, RETRY_MS) }
+        }.start()
     }
 
     private fun syncShortcuts() {
@@ -59,7 +62,7 @@ class CompositorService : Service() {
         private const val TAG = "PcWayland"
         private const val SOCKET_ROOT = "/data/misc/pc-wayland"
         private const val RETRY_MS = 5_000L
-        private const val SYNC_MS = 10 * 60_000L
+        private const val SYNC_MS = 2 * 60_000L
 
         @Volatile
         var isServing = false

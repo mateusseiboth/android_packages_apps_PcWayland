@@ -38,6 +38,27 @@ class ShortcutPlanTest {
     }
 
     @Test
+    fun eachHostActivityTakesUpToTheLimit() {
+        val apps = (1..5).map { app("d", "a$it", "App $it") }
+        val plan = ShortcutPlan.of(apps, emptySet())
+        assertEquals(listOf(listOf("d/a1", "d/a2"), listOf("d/a3", "d/a4"), listOf("d/a5")), plan.byHost(perHost = 2, hosts = 3).map { group -> group.map { it.id } })
+    }
+
+    @Test
+    fun appsBeyondEveryHostAreLeftOut() {
+        val apps = (1..5).map { app("d", "a$it", "App $it") }
+        assertEquals(2, ShortcutPlan.of(apps, emptySet()).byHost(perHost = 2, hosts = 1).single().size)
+    }
+
+    @Test
+    fun aPlanWithTheSameEntriesIsUnchanged() {
+        val plan = ShortcutPlan.of(listOf(app("d", "a", "A")), emptySet())
+        assertEquals(true, plan.isSameAs(mapOf("d/a" to "A")))
+        assertEquals(false, plan.isSameAs(mapOf("d/a" to "B")))
+        assertEquals(false, plan.isSameAs(emptyMap()))
+    }
+
+    @Test
     fun idsRoundTrip() {
         assertEquals("debian" to "org.gnome.TextEditor", AppShortcut.split("debian/org.gnome.TextEditor"))
         assertEquals(null, AppShortcut.split("broken"))

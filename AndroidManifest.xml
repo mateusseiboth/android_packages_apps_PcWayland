@@ -17,7 +17,8 @@
         android:allowBackup="false"
         android:theme="@style/Theme.PcWayland">
 
-        <!-- The launcher and taskbar entry; its dynamic shortcuts are the Linux apps. -->
+        <!-- The holder of the Linux apps' shortcuts (and the list of them, for other launchers). Our
+             Launcher3 hides it and shows each Linux app as an app instead. -->
         <activity
             android:name=".AppsActivity"
             android:exported="true"
@@ -30,6 +31,52 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- More holders for the Linux apps' shortcuts: ShortcutManager takes a limited number per launcher
+             activity. Launcher3 hides every launcher activity of this package (LinuxApps.kt) and lists
+             the shortcuts as apps. -->
+        <activity-alias android:name=".LinuxApps1" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps2" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps3" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps4" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps5" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps6" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps7" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- One per Linux window (xdg_toplevel), each in its own task. -->
         <activity

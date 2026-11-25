@@ -34,8 +34,7 @@ class LaunchActivity : Activity() {
             val app = context.applicationContext as WaylandApp
             Thread {
                 val result = DaemonConnection.withClient { client ->
-                    // Starting the container makes the socket folder: the compositor can serve before the app connects.
-                    if (!app.ensureCompositor()) client.start(shortcut.app.container)
+                    // Connecting makes pc-containerd create the socket folder: serve before the app connects.
                     if (!app.ensureCompositor()) return@withClient null
                     client.exec(shortcut.app.container, shortcut.app.argv, Launch.environment())
                 }

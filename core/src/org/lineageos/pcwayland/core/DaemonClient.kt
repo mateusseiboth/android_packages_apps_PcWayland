@@ -54,9 +54,6 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
             IconFile(transport.takeFd() ?: throw IOException("no icon fd"), reply["format"] as? String ?: "")
         }
 
-    /** Starting a container also makes /data/misc/pc-wayland/<user>, where the compositor listens. */
-    fun start(container: String): DaemonResult<Unit> = request(mapOf("cmd" to "start", "name" to container)) { }
-
     fun exec(container: String, argv: List<String>, env: Map<String, String>): DaemonResult<Long> =
         request(mapOf("cmd" to "exec", "name" to container, "argv" to argv, "env" to env, "pty" to false)) { reply ->
             (reply["pid"] as? Number)?.toLong() ?: 0L
