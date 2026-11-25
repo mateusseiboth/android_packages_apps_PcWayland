@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Linux apps: the Wayland compositor of LineageOS for PCs. Every Linux window is its own Activity
+     (own task, freeform, Android's caption); the launcher entry lists the containers' apps.
+     System uid: pc-containerd only talks to root and the system uid of each user (uid % 100000 == 1000),
+     and that uid owns /data/misc/pc-wayland/<user>, where the Wayland socket lives. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.lineageos.pcwayland"
+    android:sharedUserId="android.uid.system">
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:name=".WaylandApp"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:supportsRtl="true"
+        android:allowBackup="false"
+        android:theme="@style/Theme.PcWayland">
+
+        <!-- The launcher and taskbar entry; its dynamic shortcuts are the Linux apps. -->
+        <activity
+            android:name=".AppsActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <layout
+                android:defaultWidth="480dp"
+                android:defaultHeight="640dp" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- One per Linux window (xdg_toplevel), each in its own task. -->
+        <activity
+            android:name=".WindowActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:documentLaunchMode="always"
+            android:launchMode="standard"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.PcWayland.Window"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|colorMode|touchscreen" />
+
+        <!-- A Linux app's launcher shortcut: runs the app and goes away. Takes only a shortcut id. -->
+        <activity
+            android:name=".LaunchActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <service
+            android:name=".CompositorService"
+            android:exported="false" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

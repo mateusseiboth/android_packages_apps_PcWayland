@@ -1,0 +1,99 @@
+// PcWayland: "Linux apps", the Wayland compositor of LineageOS for PCs. Each Linux window is its own
+// Activity; each Wayland surface is its own ASurfaceControl. Protocol and state logic is tested on the
+// host (native/Makefile, core/run_tests.sh).
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Protocol code from protocol/*.xml (wayland-protocols 1.50; the tree's copy is older).
+filegroup {
+    name: "pcwayland_protocols",
+    srcs: ["protocol/*.xml"],
+}
+
+gensrcs {
+    name: "pcwayland_protocol_sources",
+    srcs: [":pcwayland_protocols"],
+    tools: ["wayland_scanner"],
+    cmd: "$(location wayland_scanner) private-code < $(in) > $(out)",
+    output: "$(in:base)-protocol.c",
+}
+
+gensrcs {
+    name: "pcwayland_protocol_server_headers",
+    srcs: [":pcwayland_protocols"],
+    tools: ["wayland_scanner"],
+    cmd: "$(location wayland_scanner) server-header < $(in) > $(out)",
+    output: "$(in:base)-server-protocol.h",
+}
+
+cc_library_shared {
+    name: "libpcwayland_jni",
+    srcs: [
+        "native/core/*.cc",
+        "native/wl/*.cc",
+        "native/android/*.cc",
+    ],
+    generated_sources: ["pcwayland_protocol_sources"],
+    generated_headers: ["pcwayland_protocol_server_headers"],
+    local_include_dirs: ["native"],
+    // minigbm's handle layout (checked against native/core/gralloc_handle.h at compile time).
+    include_dirs: ["external/minigbm/cros_gralloc"],
+    header_libs: ["jni_headers"],
+    static_libs: [
+        "libwayland_server",
+        "libxkbcommon",
+    ],
+    shared_libs: [
+        "libandroid",
+        "libnativewindow",
+        "libEGL",
+        "libcutils",
+        "liblog",
+        "libsync",
+    ],
+    cpp_std: "c++20",
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-unused-parameter",
+        "-Wno-missing-field-initializers",
+    ],
+    system_ext_specific: true,
+}
+
+java_library {
+    name: "PcWaylandCore",
+    host_supported: true,
+    srcs: ["core/src/**/*.kt"],
+    sdk_version: "core_current",
+}
+
+java_test_host {
+    name: "PcWaylandCoreTests",
+    srcs: ["core/tests/**/*.kt"],
+    static_libs: [
+        "PcWaylandCore",
+        "junit",
+    ],
+    test_options: {
+        unit_test: true,
+    },
+}
+
+android_app {
+    name: "PcWayland",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    static_libs: ["PcWaylandCore"],
+    jni_libs: ["libpcwayland_jni"],
+    optimize: {
+        enabled: false,
+    },
+}

@@ -1,0 +1,32 @@
+package org.lineageos.pcwayland
+
+import android.app.Application
+import android.content.Intent
+
+/** One process per Android user (HSUM: user 10 and up): one compositor, one socket, its windows. */
+class WaylandApp : Application() {
+    lateinit var windows: WindowHub
+        private set
+    lateinit var keyboards: KeyboardLayouts
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        windows = WindowHub(this)
+        keyboards = KeyboardLayouts(this)
+        NativeCompositor.listener = windows
+        if (CompositorService.isForThisUser()) startService(Intent(this, CompositorService::class.java))
+    }
+
+    private var hasKeyboards = false
+
+    /** The compositor is serving (it starts here when it was not yet) and knows the keyboard layout. */
+    fun ensureCompositor(): Boolean {
+        if (!CompositorService.startCompositor(this)) return false
+        if (!hasKeyboards) mainExecutor.execute {
+            if (!hasKeyboards) keyboards.start()
+            hasKeyboards = true
+        }
+        return true
+    }
+}

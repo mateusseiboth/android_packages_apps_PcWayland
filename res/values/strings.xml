@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Linux apps</string>
+    <string name="apps_refresh">Refresh</string>
+    <string name="apps_empty">No Linux apps yet. Create a container in Terminal and install apps there.</string>
+    <string name="launch_failed">Could not open %1$s. Check its container in Terminal.</string>
+    <string name="daemon_unreachable">The Linux container service is not responding. Restart the device and try again.</string>
+    <string name="windows_unavailable">Linux windows are not available right now. Restart the device and try again.</string>
+</resources>

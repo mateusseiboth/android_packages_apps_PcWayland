@@ -1,0 +1,119 @@
+package org.lineageos.pcwayland
+
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.res.Configuration
+import android.os.Bundle
+import android.os.OutcomeReceiver
+import android.view.KeyEvent
+import org.lineageos.pcwayland.core.KeymapTable
+import org.lineageos.pcwayland.core.WindowRequest
+
+/** One Linux window (an xdg_toplevel): its own task, its own caption, the client's pixels inside. */
+class WindowActivity : Activity() {
+    var view: WaylandView? = null
+        private set
+    private var window = 0
+    private var isFinishingByClient = false
+    private var isFullscreenRequested = false
+    private var isStopped = false
+    private val hub get() = (application as WaylandApp).windows
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window = intent.getIntExtra(EXTRA_WINDOW, 0)
+        if (hub.recordOf(window) == null) {
+            finishAndRemoveTask()
+            return
+        }
+        view = WaylandView(this, window).also { setContentView(it) }
+        hub.attach(window, this)
+        updateTaskDescription()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        isStopped = false
+        sendStates()
+    }
+
+    override fun onStop() {
+        isStopped = true
+        sendStates()
+        super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        NativeCompositor.nativeFocus(window, hasFocus)
+        if (hasFocus) view?.requestFocus()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        sendStates()
+    }
+
+    override fun onDestroy() {
+        hub.detach(window, this)
+        if (isFinishing && !isFinishingByClient && window != 0) hub.onClosedByUser(window)
+        super.onDestroy()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = sendKey(event, true) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = sendKey(event, false) || super.onKeyUp(keyCode, event)
+
+    fun updateTaskDescription() {
+        val record = hub.recordOf(window) ?: return
+        val label = record.title.ifEmpty { record.appId }
+        val icon = AppCatalog(this).bitmapForAppId(record.appId)
+        @Suppress("DEPRECATION")
+        setTaskDescription(ActivityManager.TaskDescription(label, icon))
+    }
+
+    fun finishByClient() {
+        isFinishingByClient = true
+        finishAndRemoveTask()
+    }
+
+    fun onClientRequest(request: WindowRequest) {
+        val handlers = mapOf(
+            WindowRequest.FULLSCREEN to { setFullscreen(true) },
+            WindowRequest.EXIT_FULLSCREEN to { setFullscreen(false) },
+            WindowRequest.MINIMIZE to { moveTaskToBack(true); Unit },
+            // Android has no call for an app to maximize its own freeform window: the caption does it.
+            WindowRequest.MAXIMIZE to {},
+            WindowRequest.EXIT_MAXIMIZE to {},
+        )
+        handlers.getValue(request)()
+    }
+
+    private fun setFullscreen(isOn: Boolean) {
+        isFullscreenRequested = isOn
+        val mode = if (isOn) FULLSCREEN_MODE_REQUEST_ENTER else FULLSCREEN_MODE_REQUEST_EXIT
+        requestFullscreenMode(mode, object : OutcomeReceiver<Void, Throwable> {
+            override fun onResult(result: Void?) = sendStates()
+            override fun onError(error: Throwable) = sendStates()
+        })
+    }
+
+    private fun sendStates() {
+        val isFullscreen = isFullscreenRequested && !isInMultiWindowMode
+        NativeCompositor.nativeStates(window, !isInMultiWindowMode && !isFullscreen, isFullscreen, isStopped)
+    }
+
+    // Key repeats come from the client (wl_keyboard.repeat_info); system keys stay with Android.
+    private fun sendKey(event: KeyEvent, isPressed: Boolean): Boolean {
+        if (event.isSystem || window == 0) return false
+        val keyName = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
+        val code = KeymapTable.evdevCodeOf(event.scanCode, keyName, (application as WaylandApp).keyboards.layout) ?: return false
+        if (isPressed && event.repeatCount > 0) return true
+        NativeCompositor.nativeKey(window, code, isPressed, event.eventTime)
+        return true
+    }
+
+    companion object {
+        const val EXTRA_WINDOW = "org.lineageos.pcwayland.extra.WINDOW"
+    }
+}

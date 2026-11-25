@@ -31,11 +31,20 @@ class LaunchActivity : Activity() {
         /** Runs the app of [shortcutId] (only apps the catalog knows: never an argv from an intent). */
         fun launch(context: Context, shortcutId: String) {
             val shortcut = AppCatalog(context).find(shortcutId) ?: return
+            val app = context.applicationContext as WaylandApp
             Thread {
-                val result = DaemonConnection.withClient { it.exec(shortcut.app.container, shortcut.app.argv, Launch.environment()) }
+                val result = DaemonConnection.withClient { client ->
+                    // Starting the container makes the socket folder: the compositor can serve before the app connects.
+                    if (!app.ensureCompositor()) client.start(shortcut.app.container)
+                    if (!app.ensureCompositor()) return@withClient null
+                    client.exec(shortcut.app.container, shortcut.app.argv, Launch.environment())
+                }
                 if (result is DaemonResult.Ok) return@Thread
-                val message = if (result == null) context.getString(R.string.daemon_unreachable)
-                else context.getString(R.string.launch_failed, shortcut.label)
+                val message = when {
+                    result == null && !app.ensureCompositor() -> context.getString(R.string.windows_unavailable)
+                    result == null -> context.getString(R.string.daemon_unreachable)
+                    else -> context.getString(R.string.launch_failed, shortcut.label)
+                }
                 context.mainExecutor.execute { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
             }.start()
         }

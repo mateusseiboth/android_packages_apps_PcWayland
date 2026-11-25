@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Apps do Linux</string>
+    <string name="apps_refresh">Atualizar</string>
+    <string name="apps_empty">Nenhum app do Linux ainda. Crie um contêiner no Terminal e instale apps nele.</string>
+    <string name="launch_failed">Não foi possível abrir %1$s. Verifique o contêiner dele no Terminal.</string>
+    <string name="daemon_unreachable">O serviço de contêineres Linux não está respondendo. Reinicie o dispositivo e tente de novo.</string>
+    <string name="windows_unavailable">As janelas do Linux não estão disponíveis agora. Reinicie o dispositivo e tente de novo.</string>
+</resources>
