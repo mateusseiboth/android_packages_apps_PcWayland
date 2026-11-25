@@ -20,8 +20,8 @@ Buffer* Buffer::fromResource(wl_resource* resource) {
     if (isDmabufResource(resource)) return static_cast<Buffer*>(wl_resource_get_user_data(resource));
     wl_listener* listener = wl_resource_get_destroy_listener(resource, &Buffer::onDestroyed);
     if (listener) {
-        Buffer* existing = wl_container_of(listener, existing, destroyListener_);
-        return existing;
+        DestroyListener* owner = wl_container_of(listener, owner, listener);
+        return owner->buffer;
     }
     wl_shm_buffer* shm = wl_shm_buffer_get(resource);
     if (!shm) return nullptr;
@@ -31,8 +31,8 @@ Buffer* Buffer::fromResource(wl_resource* resource) {
     buffer->width_ = wl_shm_buffer_get_width(shm);
     buffer->height_ = wl_shm_buffer_get_height(shm);
     buffer->drmFormat_ = drmFormatOfShm(wl_shm_buffer_get_format(shm));
-    buffer->destroyListener_.notify = &Buffer::onDestroyed;
-    wl_resource_add_destroy_listener(resource, &buffer->destroyListener_);
+    buffer->destroyListener_.listener.notify = &Buffer::onDestroyed;
+    wl_resource_add_destroy_listener(resource, &buffer->destroyListener_.listener);
     return buffer;
 }
 
@@ -51,18 +51,18 @@ Buffer* Buffer::createDmabuf(wl_client* client, uint32_t id, DmabufBuffer planes
     buffer->drmFormat_ = planes.format;
     buffer->dmabuf_ = std::move(planes);
     wl_resource_set_implementation(resource, &kDmabufBufferImpl, buffer, nullptr);
-    buffer->destroyListener_.notify = &Buffer::onDestroyed;
-    wl_resource_add_destroy_listener(resource, &buffer->destroyListener_);
+    buffer->destroyListener_.listener.notify = &Buffer::onDestroyed;
+    wl_resource_add_destroy_listener(resource, &buffer->destroyListener_.listener);
     return buffer;
 }
 
 void Buffer::onDestroyed(wl_listener* listener, void*) {
-    Buffer* buffer = wl_container_of(listener, buffer, destroyListener_);
-    buffer->forgetResource();
+    DestroyListener* owner = wl_container_of(listener, owner, listener);
+    owner->buffer->forgetResource();
 }
 
 void Buffer::forgetResource() {
-    wl_list_remove(&destroyListener_.link);
+    wl_list_remove(&destroyListener_.listener.link);
     resource_ = nullptr;
     deleteWhenUnused();
 }

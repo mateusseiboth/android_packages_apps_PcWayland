@@ -52,8 +52,14 @@ private:
     void deleteWhenUnused();
 
     Kind kind_ = Kind::Shm;
+    // wl_container_of needs a standard-layout owner: the listener lives in this small struct.
+    struct DestroyListener {
+        wl_listener listener;
+        Buffer* buffer;
+    };
+
     wl_resource* resource_ = nullptr;
-    wl_listener destroyListener_{};
+    DestroyListener destroyListener_{{}, this};
     int32_t width_ = 0;
     int32_t height_ = 0;
     uint32_t drmFormat_ = 0;
