@@ -25,7 +25,8 @@ enum class WindowRequest {
     EXIT_FULLSCREEN,
     MINIMIZE,
     MAXIMIZE,
-    EXIT_MAXIMIZE;
+    EXIT_MAXIMIZE,
+    ACTIVATE;
 
     companion object {
         fun of(value: Int): WindowRequest? = entries.getOrNull(value)

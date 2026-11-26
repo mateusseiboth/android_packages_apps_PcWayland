@@ -28,6 +28,7 @@ class LaunchTest {
     fun windowRequestsMatchTheNativeOrder() {
         assertEquals(WindowRequest.FULLSCREEN, WindowRequest.of(0))
         assertEquals(WindowRequest.MINIMIZE, WindowRequest.of(2))
+        assertEquals(WindowRequest.ACTIVATE, WindowRequest.of(5))
         assertEquals(null, WindowRequest.of(9))
     }
 }

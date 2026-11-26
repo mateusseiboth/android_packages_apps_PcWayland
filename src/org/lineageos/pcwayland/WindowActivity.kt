@@ -85,8 +85,14 @@ class WindowActivity : Activity() {
             // Android has no call for an app to maximize its own freeform window: the caption does it.
             WindowRequest.MAXIMIZE to {},
             WindowRequest.EXIT_MAXIMIZE to {},
+            // xdg_activation_v1: an X11 window (through xwayland-satellite) or an app asked for focus.
+            WindowRequest.ACTIVATE to ::moveTaskToFront,
         )
         handlers.getValue(request)()
+    }
+
+    private fun moveTaskToFront() {
+        getSystemService(ActivityManager::class.java).appTasks.firstOrNull { it.taskInfo?.taskId == taskId }?.moveToFront()
     }
 
     private fun setFullscreen(isOn: Boolean) {
