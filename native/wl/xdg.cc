@@ -164,7 +164,7 @@ struct TreeBuilder {
 
     void add(Surface* s, NodeId parent, int32_t x, int32_t y, int32_t windowX, int32_t windowY,
              int32_t z, bool isVisible, XdgPopup* popup) {
-        entries.push_back({s, parent, x, y, windowX, windowY, z, isVisible && s->hasContent(), popup});
+        entries.push_back({s, parent, x, y, windowX, windowY, z, isVisible && s->hasAttachedBuffer(), popup});
         bool childrenVisible = entries.back().isVisible;
         const auto& stack = s->stack();
         auto self = std::find(stack.begin(), stack.end(), nullptr);
@@ -337,7 +337,8 @@ Window* XdgSurface::windowOf() {
 void XdgSurface::onCommit(Surface& surface) {
     if (pendingGeometry_) geometry_ = pendingGeometry_;
     pendingGeometry_.reset();
-    CommitResult result = life_.onCommit(surface.hasContent());
+    // Attached, not alive: xwayland-satellite destroys committed buffers when an X11 window resizes.
+    CommitResult result = life_.onCommit(surface.hasAttachedBuffer());
     if (result.error == XdgError::UnconfiguredBuffer) {
         wl_resource_post_error(resource_, XDG_SURFACE_ERROR_UNCONFIGURED_BUFFER,
                                "a buffer before the first configure was acknowledged");

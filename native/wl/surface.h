@@ -85,6 +85,8 @@ public:
     // Current state.
     Buffer* buffer() const { return current_.buffer.get(); }
     bool hasContent() const { return current_.buffer && current_.buffer.get()->isAlive(); }
+    // A buffer is attached, even one its client has destroyed since: only attaching NULL unmaps.
+    bool hasAttachedBuffer() const { return bool(current_.buffer); }
     Size size() const;
     SurfaceContent content() const;
     const Region& opaqueRegion() const { return current_.opaque; }

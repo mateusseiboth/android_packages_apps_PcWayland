@@ -5,6 +5,7 @@
 
 #include "tests/check.hh"
 #include "tests/harness.hh"
+#include "wl/seat.h"
 
 using namespace test;
 
@@ -234,6 +235,35 @@ static void committingATokenTwiceIsAnError() {
     CHECK_EQ(client.errorCode(), uint32_t(XDG_ACTIVATION_TOKEN_V1_ERROR_ALREADY_USED));
 }
 
+// xwayland-satellite destroys a buffer it has committed when an X11 window is resized, then commits other
+// state (its viewport) before the new buffer. Only attaching NULL unmaps: the window keeps its input and the
+// new buffer is no "buffer before the first configure".
+static void aDestroyedBufferKeepsTheWindowMapped() {
+    FakeScene scene;
+    pcwl::Server server(scene, {});
+    TestClient client(server);
+    client.pointer();
+    ClientWindow* w = client.createToplevel("VLC", "vlc");
+    client.roundtrip();
+    w->ackLast();
+    wl_buffer* first = client.createShmBuffer(320, 200);
+    wl_surface_attach(w->surface, first, 0, 0);
+    wl_surface_commit(w->surface);
+    client.roundtrip();
+    pcwl::WindowId id = lastWindow(scene);
+    wl_buffer_destroy(first);
+    wl_surface_commit(w->surface);
+    client.roundtrip();
+    CHECK(scene.unmapped.empty());
+    server.seat().pointerMotion(id, 10, 10, 1);
+    client.roundtrip();
+    CHECK(client.events.pointerSurface == w->surface);
+    wl_surface_attach(w->surface, client.createShmBuffer(400, 300), 0, 0);
+    wl_surface_commit(w->surface);
+    client.roundtrip();
+    CHECK(!client.hasError());
+}
+
 int main() {
     RUN(satellitesRequiredGlobalsAreThere);
     RUN(xdgOutputAndActivationAreAdvertised);
@@ -246,5 +276,6 @@ int main() {
     RUN(anUnknownTokenIsIgnored);
     RUN(activatingASurfaceWithoutWindowDoesNothing);
     RUN(committingATokenTwiceIsAnError);
+    RUN(aDestroyedBufferKeepsTheWindowMapped);
     return CHECK_DONE();
 }

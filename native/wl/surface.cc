@@ -213,7 +213,8 @@ void Surface::clearRole(SurfaceRole* role) {
 Window* Surface::window() const { return role_ ? role_->windowOf() : nullptr; }
 
 Size Surface::size() const {
-    if (!hasContent()) return {};
+    // The attached buffer's size, even after its client destroyed it: the window keeps its input area.
+    if (!hasAttachedBuffer()) return {};
     SizeResult result = surfaceSizeOf(content());
     return {result.width, result.height};
 }
