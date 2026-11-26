@@ -41,6 +41,8 @@ cc_library_shared {
     include_dirs: ["external/minigbm/cros_gralloc"],
     header_libs: ["jni_headers"],
     static_libs: [
+        // libwayland_server calls into libffi and does not export the dependency.
+        "libffi",
         "libwayland_server",
         "libxkbcommon",
     ],
