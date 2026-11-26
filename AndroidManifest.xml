@@ -8,6 +8,9 @@
     android:sharedUserId="android.uid.system">
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The shortcuts follow installs in the containers: more updates than ShortcutManager's daily
+         limit for background apps. -->
+    <uses-permission android:name="android.permission.UNLIMITED_SHORTCUTS_API_CALLS" />
 
     <application
         android:name=".WaylandApp"

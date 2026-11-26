@@ -50,7 +50,7 @@ class DaemonClientTest {
     fun containersAreListed() {
         val transport = ScriptedTransport("""{"id":1,"ok":true,"containers":[{"name":"debian","state":"running"},{"name":"arch","state":"stopped"}]}""")
         val result = DaemonClient(transport).containers() as DaemonResult.Ok
-        assertEquals(listOf("debian", "arch"), result.value)
+        assertEquals(listOf(LinuxContainer("debian", isRunning = true), LinuxContainer("arch", isRunning = false)), result.value)
     }
 
     @Test

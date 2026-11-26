@@ -7,38 +7,49 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.util.Log
 import org.lineageos.pcwayland.core.AppShortcut
+import org.lineageos.pcwayland.core.AppWatch
 import org.lineageos.pcwayland.core.DaemonClient
 import org.lineageos.pcwayland.core.DaemonResult
 import org.lineageos.pcwayland.core.LinuxApp
+import org.lineageos.pcwayland.core.LinuxContainer
 import org.lineageos.pcwayland.core.ShortcutPlan
 import java.io.FileDescriptor
 import java.util.Locale
 
 /**
  * Publishes every graphical Linux app as a dynamic shortcut of the "Linux apps" launcher entry
- * (README, "Launcher entries"), with the icon the container ships. Blocking: run it off the main thread.
+ * (README, "Launcher entries"), with the icon the container ships. Keep one instance and [poll] it to
+ * follow installs and removals ([AppWatch]). Blocking: run it off the main thread.
  */
 class ShortcutSync(private val context: Context) {
     private val catalog = AppCatalog(context)
     private val shortcuts = context.getSystemService(ShortcutManager::class.java)
-    private var hasNewIcons = false
+    private val watch = AppWatch()
 
     /** False when pc-containerd could not be asked. */
-    fun run(): Boolean {
-        val apps = DaemonConnection.withClient { client -> readApps(client)?.also { fetchIcons(client, it) } } ?: return false
+    fun run(): Boolean = DaemonConnection.withClient(::syncWith) != null
+
+    /** One look at the containers, publishing what changed; returns the delay before the next look. */
+    fun poll(): Long = watch.nextDelayMs(DaemonConnection.withClient(::syncWith))
+
+    // The containers pc-containerd listed, or null when it could not be asked.
+    private fun syncWith(client: DaemonClient<FileDescriptor>): List<LinuxContainer>? {
+        val containers = (client.containers() as? DaemonResult.Ok)?.value ?: return null
+        val locale = Locale.getDefault().let { "${it.language}_${it.country}" }
+        val read = watch.containersToRead(containers, locale)
+            .mapNotNull { name -> (client.apps(name, locale) as? DaemonResult.Ok)?.value?.let { name to it } }
+            .toMap()
+        val apps = watch.update(containers, read) ?: return containers
+        val hasNewIcons = fetchIcons(client, apps)
         val plan = ShortcutPlan.of(apps, shortcuts.dynamicShortcuts.map { it.id }.toSet())
         catalog.save(plan.publish)
-        publish(plan)
-        return true
+        publish(plan, hasNewIcons)
+        return containers
     }
 
-    private fun readApps(client: DaemonClient<FileDescriptor>): List<LinuxApp>? {
-        val containers = client.containers() as? DaemonResult.Ok ?: return null
-        val locale = Locale.getDefault().let { "${it.language}_${it.country}" }
-        return containers.value.flatMap { name -> (client.apps(name, locale) as? DaemonResult.Ok)?.value.orEmpty() }
-    }
-
-    private fun fetchIcons(client: DaemonClient<FileDescriptor>, apps: List<LinuxApp>) {
+    /** True when an icon was stored that the launcher does not show yet. */
+    private fun fetchIcons(client: DaemonClient<FileDescriptor>, apps: List<LinuxApp>): Boolean {
+        var hasNewIcons = false
         for (app in apps.filter { it.iconFormat in DRAWN_FORMATS }) {
             val id = AppShortcut.idOf(app)
             if (catalog.hasIcon(id)) continue
@@ -47,10 +58,11 @@ class ShortcutSync(private val context: Context) {
                 .onSuccess { hasNewIcons = hasNewIcons || catalog.hasIcon(id) }
                 .onFailure { Log.w(TAG, "icon of $id: ${it.message}") }
         }
+        return hasNewIcons
     }
 
     // Publishing makes every launcher reload the entries: only when something changed.
-    private fun publish(plan: ShortcutPlan) {
+    private fun publish(plan: ShortcutPlan, hasNewIcons: Boolean) {
         val published = shortcuts.dynamicShortcuts.associate { it.id to it.shortLabel.toString() }
         if (plan.isSameAs(published) && plan.remove.isEmpty() && !hasNewIcons) return
         val groups = plan.byHost(shortcuts.maxShortcutCountPerActivity, HOSTS.size)

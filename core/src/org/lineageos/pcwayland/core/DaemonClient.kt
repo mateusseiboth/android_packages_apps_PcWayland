@@ -23,6 +23,9 @@ sealed interface DaemonResult<out T> {
     data class Failed(val code: String) : DaemonResult<Nothing>
 }
 
+/** A container, as `list` shows it. */
+data class LinuxContainer(val name: String, val isRunning: Boolean)
+
 /** A desktop entry of a container, as `apps` lists it. */
 data class LinuxApp(
     val container: String,
@@ -38,8 +41,8 @@ data class IconFile<F>(val fd: F, val format: String)
 class DaemonClient<F>(private val transport: DaemonTransport<F>) {
     private var nextId = 1L
 
-    fun containers(): DaemonResult<List<String>> = request(mapOf("cmd" to "list")) { reply ->
-        listOf(reply["containers"]).flatMap { (it as? List<*>).orEmpty() }.mapNotNull { (it as? Map<*, *>)?.get("name") as? String }
+    fun containers(): DaemonResult<List<LinuxContainer>> = request(mapOf("cmd" to "list")) { reply ->
+        (reply["containers"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.toContainer() }
     }
 
     fun apps(container: String, locale: String?): DaemonResult<List<LinuxApp>> {
@@ -74,6 +77,11 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
             if (reply["ok"] != true) return DaemonResult.Failed(reply["error"] as? String ?: BAD_REPLY)
             return DaemonResult.Ok(build(reply))
         }
+    }
+
+    private fun Map<*, *>.toContainer(): LinuxContainer? {
+        val name = this["name"] as? String ?: return null
+        return LinuxContainer(name, this["state"] == "running")
     }
 
     private fun Map<*, *>.toApp(container: String): LinuxApp? {

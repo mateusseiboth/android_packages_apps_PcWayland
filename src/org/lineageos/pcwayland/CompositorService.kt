@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
@@ -22,11 +23,14 @@ import android.view.WindowManager
 class CompositorService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val app get() = application as WaylandApp
+    private val shortcutThread = HandlerThread("shortcuts").apply { start() }
+    private val shortcutHandler = Handler(shortcutThread.looper)
+    private val shortcutSync by lazy { ShortcutSync(this) }
 
     override fun onCreate() {
         super.onCreate()
         tryStart()
-        syncShortcuts()
+        shortcutHandler.post(::syncShortcuts)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -40,6 +44,8 @@ class CompositorService : Service() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        shortcutHandler.removeCallbacksAndMessages(null)
+        shortcutThread.quitSafely()
         app.keyboards.stop()
         super.onDestroy()
     }
@@ -53,16 +59,15 @@ class CompositorService : Service() {
         }.start()
     }
 
+    // On the shortcut thread: the next look is scheduled after this one ends, so looks never overlap.
     private fun syncShortcuts() {
-        Thread { ShortcutSync(this).run() }.start()
-        main.postDelayed(::syncShortcuts, SYNC_MS)
+        shortcutHandler.postDelayed(::syncShortcuts, shortcutSync.poll())
     }
 
     companion object {
         private const val TAG = "PcWayland"
         private const val SOCKET_ROOT = "/data/misc/pc-wayland"
         private const val RETRY_MS = 5_000L
-        private const val SYNC_MS = 2 * 60_000L
 
         @Volatile
         var isServing = false
