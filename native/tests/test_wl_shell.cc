@@ -220,7 +220,7 @@ static void windowRequestsReachAndroid() {
     CHECK_EQ(scene.requests.size(), size_t(2));
     CHECK(scene.requests[0].second == pcwl::WindowRequest::Fullscreen);
     CHECK(scene.requests[1].second == pcwl::WindowRequest::Minimize);
-    CHECK_EQ(w->capabilities.size(), size_t(2));
+    CHECK_EQ(w->capabilities.size(), size_t(3));
 }
 
 static void hiddenWindowsGetThrottledFrames() {

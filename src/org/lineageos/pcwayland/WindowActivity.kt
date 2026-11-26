@@ -6,7 +6,9 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.OutcomeReceiver
 import android.view.KeyEvent
+import org.lineageos.pcwayland.core.Bounds
 import org.lineageos.pcwayland.core.KeymapTable
+import org.lineageos.pcwayland.core.WindowPlacement
 import org.lineageos.pcwayland.core.WindowRequest
 
 /** One Linux window (an xdg_toplevel): its own task, its own caption, the client's pixels inside. */
@@ -17,6 +19,7 @@ open class WindowActivity : Activity() {
     private var isFinishingByClient = false
     private var isFullscreenRequested = false
     private var isStopped = false
+    private var boundsBeforeMaximize: Bounds? = null
     private val task = TaskBounds(this)
     private val hub get() = (application as WaylandApp).windows
 
@@ -55,6 +58,12 @@ open class WindowActivity : Activity() {
         sendStates()
     }
 
+    // A new size may fill the display without its bars: the client's maximized state follows it.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        sendStates()
+    }
+
     override fun onDestroy() {
         hub.detach(window, this)
         if (isFinishing && !isFinishingByClient && window != 0) hub.onClosedByUser(window)
@@ -83,9 +92,8 @@ open class WindowActivity : Activity() {
             WindowRequest.FULLSCREEN to { setFullscreen(true) },
             WindowRequest.EXIT_FULLSCREEN to { setFullscreen(false) },
             WindowRequest.MINIMIZE to { moveTaskToBack(true); Unit },
-            // Android has no call for an app to maximize its own freeform window: the caption does it.
-            WindowRequest.MAXIMIZE to {},
-            WindowRequest.EXIT_MAXIMIZE to {},
+            WindowRequest.MAXIMIZE to ::maximize,
+            WindowRequest.EXIT_MAXIMIZE to ::restore,
             // xdg_activation_v1: an X11 window (through xwayland-satellite) or an app asked for focus.
             WindowRequest.ACTIVATE to ::moveTaskToFront,
         )
@@ -95,6 +103,22 @@ open class WindowActivity : Activity() {
     /** The client's own title bar moves or resizes the window (xdg_toplevel.move and resize). */
     fun startDrag(edges: Int) {
         view?.startDrag(edges, task)
+    }
+
+    // A freeform window fills the display but its bars, as the caption's maximize button does.
+    private fun maximize() {
+        if (!isInMultiWindowMode || task.isMaximized()) return sendStates()
+        boundsBeforeMaximize = task.current()
+        task.moveTo(task.stable(), ::sendStates)
+    }
+
+    private fun restore() {
+        if (!task.isMaximized()) return sendStates()
+        val display = task.display()
+        val bounds = boundsBeforeMaximize
+            ?: WindowPlacement.launchBounds(0, 0, 1.0, display.right - display.left, display.bottom - display.top, 0)
+        boundsBeforeMaximize = null
+        task.moveTo(bounds, ::sendStates)
     }
 
     private fun moveTaskToFront() {
@@ -112,7 +136,8 @@ open class WindowActivity : Activity() {
 
     private fun sendStates() {
         val isFullscreen = isFullscreenRequested && !isInMultiWindowMode
-        NativeCompositor.nativeStates(window, !isInMultiWindowMode && !isFullscreen, isFullscreen, isStopped)
+        val isMaximized = (!isInMultiWindowMode && !isFullscreen) || task.isMaximized()
+        NativeCompositor.nativeStates(window, isMaximized, isFullscreen, isStopped)
     }
 
     // Key repeats come from the client (wl_keyboard.repeat_info); system keys stay with Android.

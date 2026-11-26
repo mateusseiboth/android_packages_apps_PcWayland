@@ -488,8 +488,9 @@ const struct xdg_toplevel_interface kToplevelImpl = {
     ToplevelRequests::unsetFullscreen, ToplevelRequests::setMinimized,
 };
 
-// xdg_toplevel.wm_capabilities: fullscreen and minimize reach Android; maximize has no app API.
+// xdg_toplevel.wm_capabilities: fullscreen, maximize and minimize reach Android.
 constexpr uint32_t kCapabilities[] = {XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN,
+                                      XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE,
                                       XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE};
 
 }  // namespace

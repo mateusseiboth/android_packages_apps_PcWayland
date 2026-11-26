@@ -6,6 +6,7 @@ import android.app.TaskLocation
 import android.graphics.Rect
 import android.os.OutcomeReceiver
 import android.util.Log
+import android.view.WindowInsets
 import org.lineageos.pcwayland.core.Bounds
 
 /**
@@ -16,6 +17,17 @@ class TaskBounds(private val activity: Activity) {
     fun current(): Bounds = boundsOf(activity.windowManager.currentWindowMetrics.bounds)
 
     fun display(): Bounds = boundsOf(activity.windowManager.maximumWindowMetrics.bounds)
+
+    /** The display without the status bar and the taskbar: what a maximized window fills. */
+    fun stable(): Bounds {
+        val metrics = activity.windowManager.maximumWindowMetrics
+        val bars = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(bars)
+        val b = metrics.bounds
+        return Bounds(b.left + insets.left, b.top + insets.top, b.right - insets.right, b.bottom - insets.bottom)
+    }
+
+    fun isMaximized(): Boolean = activity.isInMultiWindowMode && current() == stable()
 
     /** Asks for the task at [bounds]; [then] runs on the main thread once the system answered. */
     fun moveTo(bounds: Bounds, then: () -> Unit = {}) {
