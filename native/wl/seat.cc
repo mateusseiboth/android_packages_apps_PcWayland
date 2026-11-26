@@ -100,7 +100,10 @@ void pointerSetCursor(wl_client* client, wl_resource* r, uint32_t, wl_resource* 
         return;
     }
     Surface* surface = Surface::from(surfaceResource);
-    auto* cursor = dynamic_cast<CursorRole*>(surface->role());
+    // No RTTI on Android: the role name tells whether the surface already is this cursor.
+    auto* cursor = surface->roleName() == "wl_pointer-cursor"
+                           ? static_cast<CursorRole*>(surface->role())
+                           : nullptr;
     if (!cursor) {
         cursor = new CursorRole(seat, *surface);
         if (!surface->assignRole("wl_pointer-cursor", cursor, r, WL_POINTER_ERROR_ROLE)) {

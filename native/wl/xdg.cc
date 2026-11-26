@@ -13,6 +13,14 @@
 #include "xdg-shell-server-protocol.h"
 
 namespace pcwl {
+
+// Android builds C++ without RTTI: the role name tells which role object a surface holds.
+static XdgSurface* asXdgSurface(Surface* s) {
+    const std::string& name = s->roleName();
+    if (!s->role() || (name != "xdg_toplevel" && name != "xdg_popup")) return nullptr;
+    return static_cast<XdgSurface*>(s->role());
+}
+
 namespace {
 
 constexpr uint32_t kWmBaseVersion = 6;
@@ -171,7 +179,7 @@ struct TreeBuilder {
     }
 
     void addPopups(Surface* s, int32_t windowX, int32_t windowY, bool isVisible) {
-        auto* xdg = dynamic_cast<XdgSurface*>(s->role());
+        XdgSurface* xdg = asXdgSurface(s);
         if (!xdg) return;
         Rect geometry = xdg->geometry();
         int32_t z = kPopupZ;

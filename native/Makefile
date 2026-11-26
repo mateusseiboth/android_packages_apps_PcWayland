@@ -7,7 +7,8 @@
 
 CXX ?= c++
 BUILD := build
-CXXFLAGS ?= -O1 -g -Wall -Wextra -Werror -std=c++20
+# -fno-rtti as on Android: the platform builds C++ without RTTI.
+CXXFLAGS ?= -O1 -g -Wall -Wextra -Werror -std=c++20 -fno-rtti
 override CXXFLAGS += -Wno-missing-field-initializers -I. -I$(BUILD)/gen
 SCANNER := wayland-scanner
 PROTOCOLS := $(wildcard ../protocol/*.xml)
