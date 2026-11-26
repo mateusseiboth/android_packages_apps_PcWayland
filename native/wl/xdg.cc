@@ -392,6 +392,17 @@ void XdgSurface::sendConfigure() {
 
 // ---- xdg_toplevel ----
 
+// One side, or two that meet in a corner.
+static bool isResizeEdge(uint32_t edges) {
+    constexpr uint32_t kEdges[] = {
+        XDG_TOPLEVEL_RESIZE_EDGE_TOP,       XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM,
+        XDG_TOPLEVEL_RESIZE_EDGE_LEFT,      XDG_TOPLEVEL_RESIZE_EDGE_RIGHT,
+        XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT,  XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT,
+        XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT,
+    };
+    return std::find(std::begin(kEdges), std::end(kEdges), edges) != std::end(kEdges);
+}
+
 struct ToplevelRequests {
     static XdgToplevel* self(wl_resource* r) { return XdgToplevel::from(r); }
     static void destroy(wl_client*, wl_resource* r) { wl_resource_destroy(r); }
@@ -425,8 +436,20 @@ struct ToplevelRequests {
     }
 
     static void showWindowMenu(wl_client*, wl_resource*, wl_resource*, uint32_t, int32_t, int32_t) {}
-    static void move(wl_client*, wl_resource*, wl_resource*, uint32_t) {}
-    static void resize(wl_client*, wl_resource*, wl_resource*, uint32_t, uint32_t) {}
+    static void drag(wl_resource* r, uint32_t edges) {
+        XdgToplevel* t = self(r);
+        if (!t || !t->window_ || !t->window_->hasAnnounced) return;
+        t->xdg_->server().scene().onWindowDrag(t->window_->id(), edges);
+    }
+
+    static void move(wl_client*, wl_resource* r, wl_resource*, uint32_t) { drag(r, XDG_TOPLEVEL_RESIZE_EDGE_NONE); }
+    static void resize(wl_client*, wl_resource* r, wl_resource*, uint32_t, uint32_t edges) {
+        if (!isResizeEdge(edges)) {
+            wl_resource_post_error(r, XDG_TOPLEVEL_ERROR_INVALID_RESIZE_EDGE, "invalid resize edge %u", edges);
+            return;
+        }
+        drag(r, edges);
+    }
 
     static void setMaxSize(wl_client*, wl_resource* r, int32_t w, int32_t h) {
         if (self(r)) self(r)->maxSize_ = {w, h};

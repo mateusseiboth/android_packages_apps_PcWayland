@@ -153,6 +153,8 @@ void Presenter::onWindowUnmapped(WindowId id) {
 
 void Presenter::onWindowRequest(WindowId window, WindowRequest request) { bridge_.onWindowRequest(window, request); }
 
+void Presenter::onWindowDrag(WindowId window, uint32_t edges) { bridge_.onWindowDrag(window, edges); }
+
 void Presenter::onCursor(WindowId window, const std::optional<CursorImage>& image) { bridge_.onCursor(window, image); }
 
 void Presenter::onPointerLock(WindowId window, bool isLocked) { bridge_.onPointerLock(window, isLocked); }

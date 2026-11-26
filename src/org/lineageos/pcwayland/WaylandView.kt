@@ -19,6 +19,10 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     private var buttons = 0
     private var lastX = Float.NaN
     private var lastY = Float.NaN
+    // The pointer on the display, where a drag the client asks for starts.
+    private var rawX = 0f
+    private var rawY = 0f
+    private var drag: TaskDrag? = null
 
     init {
         // Above the Activity's own window: nothing of the window is drawn over the client's pixels.
@@ -40,6 +44,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (!event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) return super.onGenericMotionEvent(event)
+        rememberPointer(event)
         val handlers = mapOf(
             MotionEvent.ACTION_HOVER_MOVE to ::onMove,
             MotionEvent.ACTION_HOVER_ENTER to ::onMove,
@@ -55,6 +60,8 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        rememberPointer(event)
+        drag?.let { return onDrag(it, event) }
         onMove(event)
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             onButtons(event)
@@ -93,6 +100,29 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
 
     fun setPointerLocked(isLocked: Boolean) {
         if (isLocked) requestPointerCapture() else releasePointerCapture()
+    }
+
+    /**
+     * The client's own title bar asked to move or resize the window (xdg_toplevel.move or resize): the
+     * task follows the pointer until the button is released. Only while a button is held.
+     */
+    fun startDrag(edges: Int, task: TaskBounds) {
+        if (buttons == 0) return
+        drag = TaskDrag(task, edges, rawX, rawY, resources.displayMetrics.density)
+    }
+
+    // The client gets no motion while its window moves under the pointer, only the release.
+    private fun onDrag(active: TaskDrag, event: MotionEvent): Boolean {
+        active.onPointer(event.rawX, event.rawY)
+        if (event.actionMasked !in DRAG_ENDS) return true
+        drag = null
+        sendButtons(0, event.eventTime)
+        return true
+    }
+
+    private fun rememberPointer(event: MotionEvent) {
+        rawX = event.rawX
+        rawY = event.rawY
     }
 
     private fun onMove(event: MotionEvent) {
@@ -134,5 +164,6 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
 
     companion object {
         private const val AXIS_SOURCE_WHEEL = 0
+        private val DRAG_ENDS = setOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)
     }
 }

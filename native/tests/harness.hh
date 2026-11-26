@@ -30,6 +30,7 @@ struct FakeScene : pcwl::Scene {
     std::vector<pcwl::WindowId> unmapped;
     std::vector<pcwl::WindowInfo> changed;
     std::vector<std::pair<pcwl::WindowId, pcwl::WindowRequest>> requests;
+    std::vector<std::pair<pcwl::WindowId, uint32_t>> drags;
     std::vector<pcwl::WindowFrame> frames;
     std::vector<std::optional<pcwl::CursorImage>> cursors;
     std::vector<bool> locks;
@@ -40,6 +41,7 @@ struct FakeScene : pcwl::Scene {
     void onWindowChanged(pcwl::WindowId, const pcwl::WindowInfo& info) override { changed.push_back(info); }
     void onWindowUnmapped(pcwl::WindowId id) override { unmapped.push_back(id); }
     void onWindowRequest(pcwl::WindowId id, pcwl::WindowRequest r) override { requests.push_back({id, r}); }
+    void onWindowDrag(pcwl::WindowId id, uint32_t edges) override { drags.push_back({id, edges}); }
     void present(const pcwl::WindowFrame& frame) override;
     void onCursor(pcwl::WindowId, const std::optional<pcwl::CursorImage>& image) override {
         cursors.push_back(image);

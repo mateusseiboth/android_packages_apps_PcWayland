@@ -70,6 +70,9 @@ public:
     virtual void onWindowChanged(WindowId window, const WindowInfo& info) = 0;
     virtual void onWindowUnmapped(WindowId window) = 0;
     virtual void onWindowRequest(WindowId window, WindowRequest request) = 0;
+    // xdg_toplevel.move (edges 0) or resize (xdg_toplevel.resize_edge): the window follows the
+    // pointer until its button is released.
+    virtual void onWindowDrag(WindowId window, uint32_t edges) = 0;
     // Shows the frame; the presenter reports back through Server::onFrameLatched and
     // Server::onFramePresented, and unlocks every buffer it no longer reads.
     virtual void present(const WindowFrame& frame) = 0;

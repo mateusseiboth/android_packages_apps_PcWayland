@@ -74,6 +74,10 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         records[window]?.activity?.onClientRequest(request)
     }
 
+    override fun onWindowDrag(window: Int, edges: Int) {
+        records[window]?.activity?.startDrag(edges)
+    }
+
     override fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, hotX: Int, hotY: Int, scale: Int) {
         records[window]?.activity?.view?.setCursor(pixels, width, height, hotX, hotY, scale)
     }

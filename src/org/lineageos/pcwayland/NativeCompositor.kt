@@ -15,6 +15,7 @@ object NativeCompositor {
         fun onWindowChanged(window: Int, title: String, appId: String)
         fun onWindowUnmapped(window: Int)
         fun onWindowRequest(window: Int, request: WindowRequest)
+        fun onWindowDrag(window: Int, edges: Int)
         fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, hotX: Int, hotY: Int, scale: Int)
         fun onPointerLock(window: Int, isLocked: Boolean)
     }
@@ -48,6 +49,9 @@ object NativeCompositor {
         val known = WindowRequest.of(request) ?: return
         onMain { onWindowRequest(window, known) }
     }
+
+    @JvmStatic
+    fun onWindowDrag(window: Int, edges: Int) = onMain { onWindowDrag(window, edges) }
 
     @JvmStatic
     fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, hotX: Int, hotY: Int, scale: Int) =

@@ -17,6 +17,7 @@ open class WindowActivity : Activity() {
     private var isFinishingByClient = false
     private var isFullscreenRequested = false
     private var isStopped = false
+    private val task = TaskBounds(this)
     private val hub get() = (application as WaylandApp).windows
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,6 +90,11 @@ open class WindowActivity : Activity() {
             WindowRequest.ACTIVATE to ::moveTaskToFront,
         )
         handlers.getValue(request)()
+    }
+
+    /** The client's own title bar moves or resizes the window (xdg_toplevel.move and resize). */
+    fun startDrag(edges: Int) {
+        view?.startDrag(edges, task)
     }
 
     private fun moveTaskToFront() {

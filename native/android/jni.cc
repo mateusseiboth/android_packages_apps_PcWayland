@@ -29,7 +29,7 @@ std::mutex gMutex;
 std::unique_ptr<Compositor> gCompositor;
 
 struct Callbacks {
-    jmethodID mapped, changed, unmapped, request, cursor, lock;
+    jmethodID mapped, changed, unmapped, request, drag, cursor, lock;
 } gCallbacks;
 
 JNIEnv* envForThisThread() {
@@ -85,6 +85,12 @@ public:
     void onWindowRequest(WindowId window, WindowRequest request) override {
         JNIEnv* env = envForThisThread();
         env->CallStaticVoidMethod(gClass, gCallbacks.request, jint(window), jint(request));
+        clearException(env);
+    }
+
+    void onWindowDrag(WindowId window, uint32_t edges) override {
+        JNIEnv* env = envForThisThread();
+        env->CallStaticVoidMethod(gClass, gCallbacks.drag, jint(window), jint(edges));
         clearException(env);
     }
 
@@ -295,6 +301,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.changed = env->GetStaticMethodID(gClass, "onWindowChanged", "(I[B[B)V");
     gCallbacks.unmapped = env->GetStaticMethodID(gClass, "onWindowUnmapped", "(I)V");
     gCallbacks.request = env->GetStaticMethodID(gClass, "onWindowRequest", "(II)V");
+    gCallbacks.drag = env->GetStaticMethodID(gClass, "onWindowDrag", "(II)V");
     gCallbacks.cursor = env->GetStaticMethodID(gClass, "onCursor", "(I[IIIIII)V");
     gCallbacks.lock = env->GetStaticMethodID(gClass, "onPointerLock", "(IZ)V");
     if (env->RegisterNatives(gClass, kMethods, jint(sizeof kMethods / sizeof kMethods[0])) != 0) return JNI_ERR;

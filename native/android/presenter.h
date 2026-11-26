@@ -35,6 +35,7 @@ public:
     void onWindowChanged(WindowId window, const WindowInfo& info) override;
     void onWindowUnmapped(WindowId window) override;
     void onWindowRequest(WindowId window, WindowRequest request) override;
+    void onWindowDrag(WindowId window, uint32_t edges) override;
     void present(const WindowFrame& frame) override;
     void onCursor(WindowId window, const std::optional<CursorImage>& image) override;
     void onPointerLock(WindowId window, bool isLocked) override;
