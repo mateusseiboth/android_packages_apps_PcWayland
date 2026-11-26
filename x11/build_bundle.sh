@@ -1,0 +1,18 @@
+#!/bin/bash
+# Builds the X11 bundle every container gets at /run/pc-x11: Xwayland (ours, built without glamor),
+# xwayland-satellite, xkbcomp, the XKB data and dbus-daemon, with their libraries and their own ld.so,
+# so they run whatever the container's distro and libc. Built in a Fedora container (podman): nothing
+# is installed on the host.
+#   x11/build_bundle.sh [OUT]      default OUT: <tree>/out/pc-x11
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+TOP=$(cd "$HERE/../../../.." && pwd)
+OUT=${1:-$TOP/out/pc-x11}
+IMAGE=registry.fedoraproject.org/fedora:43
+
+rm -rf "$OUT.tmp"
+mkdir -p "$OUT.tmp"
+podman run --rm --network=host -v "$HERE:/src:ro,Z" -v "$OUT.tmp:/out:Z" "$IMAGE" bash /src/build_in_container.sh
+rm -rf "$OUT"
+mv "$OUT.tmp" "$OUT"
+echo "x11 bundle: $OUT ($(du -sh "$OUT" | cut -f1))"
