@@ -148,6 +148,7 @@ WindowInfo Window::info() const {
     info.size = {geometry.w, geometry.h};
     info.minSize = toplevel_.minSize();
     info.maxSize = toplevel_.maxSize();
+    info.isSelfDecorated = isSelfDecorated;
     return info;
 }
 
@@ -553,8 +554,14 @@ void XdgToplevel::sendConfigureEvent(const Configure& configure) {
     wl_array_release(&states);
 }
 
+bool XdgToplevel::isSelfDecorated() const {
+    if (window_ && window_->hasAnnounced) return window_->isSelfDecorated;
+    return !decoration_;
+}
+
 void XdgToplevel::onMapped() {
     if (!window_ || window_->hasAnnounced) return;
+    window_->isSelfDecorated = isSelfDecorated();
     window_->hasAnnounced = true;
     xdg_->server().scene().onWindowMapped(window_->id(), window_->info());
 }

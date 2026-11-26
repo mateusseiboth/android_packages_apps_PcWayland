@@ -11,7 +11,7 @@ import org.lineageos.pcwayland.core.WindowRequest
  */
 object NativeCompositor {
     interface Listener {
-        fun onWindowMapped(window: Int, title: String, appId: String, parent: Int, width: Int, height: Int)
+        fun onWindowMapped(window: Int, title: String, appId: String, parent: Int, width: Int, height: Int, isSelfDecorated: Boolean)
         fun onWindowChanged(window: Int, title: String, appId: String)
         fun onWindowUnmapped(window: Int)
         fun onWindowRequest(window: Int, request: WindowRequest)
@@ -33,8 +33,8 @@ object NativeCompositor {
     }
 
     @JvmStatic
-    fun onWindowMapped(window: Int, title: ByteArray, appId: ByteArray, parent: Int, width: Int, height: Int) =
-        onMain { onWindowMapped(window, title.decodeToString(), appId.decodeToString(), parent, width, height) }
+    fun onWindowMapped(window: Int, title: ByteArray, appId: ByteArray, parent: Int, width: Int, height: Int, isSelfDecorated: Boolean) =
+        onMain { onWindowMapped(window, title.decodeToString(), appId.decodeToString(), parent, width, height, isSelfDecorated) }
 
     @JvmStatic
     fun onWindowChanged(window: Int, title: ByteArray, appId: ByteArray) =

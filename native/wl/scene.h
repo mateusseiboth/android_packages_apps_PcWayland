@@ -25,6 +25,8 @@ struct WindowInfo {
     Size size;  // the window geometry in logical coordinates
     Size minSize;
     Size maxSize;
+    // No zxdg_toplevel_decoration_v1 when first mapped: the client draws its own title bar.
+    bool isSelfDecorated = false;
 };
 
 enum class WindowRequest { Fullscreen, ExitFullscreen, Minimize, Maximize, ExitMaximize, Activate };

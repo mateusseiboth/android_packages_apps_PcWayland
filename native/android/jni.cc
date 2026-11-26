@@ -59,7 +59,8 @@ public:
         jbyteArray title = bytesOf(env, info.title);
         jbyteArray appId = bytesOf(env, info.appId);
         env->CallStaticVoidMethod(gClass, gCallbacks.mapped, jint(window), title, appId, jint(info.parent),
-                                  jint(info.size.width), jint(info.size.height));
+                                  jint(info.size.width), jint(info.size.height),
+                                  jboolean(info.isSelfDecorated));
         clearException(env);
         env->DeleteLocalRef(title);
         env->DeleteLocalRef(appId);
@@ -290,7 +291,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     jclass local = env->FindClass(kClassName);
     if (!local) return JNI_ERR;
     gClass = static_cast<jclass>(env->NewGlobalRef(local));
-    gCallbacks.mapped = env->GetStaticMethodID(gClass, "onWindowMapped", "(I[B[BIII)V");
+    gCallbacks.mapped = env->GetStaticMethodID(gClass, "onWindowMapped", "(I[B[BIIIZ)V");
     gCallbacks.changed = env->GetStaticMethodID(gClass, "onWindowChanged", "(I[B[B)V");
     gCallbacks.unmapped = env->GetStaticMethodID(gClass, "onWindowUnmapped", "(I)V");
     gCallbacks.request = env->GetStaticMethodID(gClass, "onWindowRequest", "(II)V");

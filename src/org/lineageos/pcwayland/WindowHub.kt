@@ -12,10 +12,21 @@ import org.lineageos.pcwayland.core.WindowRequest
 
 /**
  * Every Linux window the compositor maps, and the Activity showing it. Each xdg_toplevel gets its own
- * task (multi-instance WindowActivity in desktop windowing's freeform mode, with Android's caption).
+ * task (multi-instance WindowActivity in desktop windowing's freeform mode, with Android's caption). A
+ * window that draws its own title bar gets SelfDecoratedWindowActivity: resize edges, no caption.
  */
 class WindowHub(private val context: Context) : NativeCompositor.Listener {
-    data class Record(var title: String, var appId: String, val width: Int, val height: Int, var activity: WindowActivity? = null)
+    data class Record(
+        var title: String,
+        var appId: String,
+        val width: Int,
+        val height: Int,
+        val isSelfDecorated: Boolean,
+        var activity: WindowActivity? = null,
+    )
+
+    /** The Activity a window opens in, and the height of the caption Android draws above it. */
+    private data class Frame(val activity: Class<out WindowActivity>, val captionDp: Int)
 
     private val records = mutableMapOf<Int, Record>()
     private val main = Handler(Looper.getMainLooper())
@@ -42,8 +53,8 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         }, REOPEN_DELAY_MS)
     }
 
-    override fun onWindowMapped(window: Int, title: String, appId: String, parent: Int, width: Int, height: Int) {
-        val record = Record(title, appId, width, height)
+    override fun onWindowMapped(window: Int, title: String, appId: String, parent: Int, width: Int, height: Int, isSelfDecorated: Boolean) {
+        val record = Record(title, appId, width, height, isSelfDecorated)
         records[window] = record
         open(window, record)
     }
@@ -74,10 +85,11 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     private fun open(window: Int, record: Record) {
         val metrics = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         val density = context.resources.displayMetrics.density.toDouble()
-        val caption = (CAPTION_DP * density).toInt()
+        val frame = FRAMES.getValue(record.isSelfDecorated)
+        val caption = (frame.captionDp * density).toInt()
         val b = WindowPlacement.launchBounds(record.width, record.height, density, metrics.width(), metrics.height(), caption)
         val options = ActivityOptions.makeBasic().setLaunchBounds(Rect(b.left, b.top, b.right, b.bottom))
-        val intent = Intent(context, WindowActivity::class.java)
+        val intent = Intent(context, frame.activity)
             .putExtra(WindowActivity.EXTRA_WINDOW, window)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         context.startActivity(intent, options.toBundle())
@@ -85,6 +97,10 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
 
     companion object {
         private const val REOPEN_DELAY_MS = 1500L
-        private const val CAPTION_DP = 40
+        private val FRAMES = mapOf(
+            false to Frame(WindowActivity::class.java, captionDp = 40),
+            // The client's own title bar is part of its pixels: the content starts at the task's top.
+            true to Frame(SelfDecoratedWindowActivity::class.java, captionDp = 0),
+        )
     }
 }

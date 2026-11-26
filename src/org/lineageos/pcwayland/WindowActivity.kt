@@ -10,7 +10,7 @@ import org.lineageos.pcwayland.core.KeymapTable
 import org.lineageos.pcwayland.core.WindowRequest
 
 /** One Linux window (an xdg_toplevel): its own task, its own caption, the client's pixels inside. */
-class WindowActivity : Activity() {
+open class WindowActivity : Activity() {
     var view: WaylandView? = null
         private set
     private var window = 0

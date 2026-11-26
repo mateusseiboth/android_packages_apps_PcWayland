@@ -56,6 +56,7 @@ public:
     bool isMaximized = false;
     bool isFullscreen = false;
     bool isSuspended = false;
+    bool isSelfDecorated = false;  // decided when the scene learns of it
     bool hasAnnounced = false;  // the scene knows it (onWindowMapped sent)
     std::vector<NodeId> shownNodes;  // nodes the last frame carried
 
@@ -130,6 +131,8 @@ public:
     void sendClose();
     void setDecoration(wl_resource* decoration) { decoration_ = decoration; }
     wl_resource* decoration() const { return decoration_; }
+    // Draws its own title bar: no decoration object (GTK4 and libadwaita bind none). Fixed once mapped.
+    bool isSelfDecorated() const;
     void onXdgSurfaceDestroyed();
 
 private:
