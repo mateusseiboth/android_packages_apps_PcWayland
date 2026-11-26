@@ -6,8 +6,8 @@ Android window**: its own task, freeform in desktop windowing, with Android's ca
 minimize, maximize, close). Nothing is composed into one big surface: each Wayland surface is its own
 `ASurfaceControl`, and client buffers go to SurfaceFlinger as they are (dmabufs without a copy).
 
-Phase 2 of Linux apps. Text input (IME), the clipboard, drag and drop, touch and XWayland are phase 3
-(see "Not done yet").
+Phase 2 of Linux apps. X11 apps run through xwayland-satellite, and the containers' sound plays on
+Android. Text input (IME), the clipboard, drag and drop and touch are phase 3 (see "Not done yet").
 
 ## Usage
 
@@ -19,6 +19,14 @@ Phase 2 of Linux apps. Text input (IME), the clipboard, drag and drop, touch and
   (it may ask to save first); an app that keeps its window gets it back.
 - Apps started from a Terminal shell open their windows the same way: pc-containerd starts every
   command with `WAYLAND_DISPLAY=/run/pc-wayland/wayland-0`.
+- X11 apps (VLC 3, older toolkits) work too: pc-containerd runs
+  [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) as `:0` in every container,
+  and it shows each X11 window as a normal Wayland window, so it becomes an Android window like any
+  other. Apps started from the launcher get `DISPLAY=:0`, and Qt and GTK fall back to X11 when their
+  Wayland plugin is missing.
+- Installing or removing an app in a container (`dnf install vlc`, `apt remove ...`) adds or takes away
+  its launcher entry within a few seconds.
+- Sound: what the apps play comes out of Android's media volume (see "Audio").
 - The keyboard layout is the one picked for the physical keyboard in Android's settings (dead keys and
   AltGr included); changing it there changes it for the Linux apps.
 
@@ -114,9 +122,50 @@ shortcuts are spread over `AppsActivity` and seven activity-aliases (`LinuxApps1
 120 apps. Launcher3 hides all of PcWayland's own launcher activities; other launchers would show them,
 and `AppsActivity` is still a plain list of the Linux apps. Running windows show in the taskbar and
 Overview with their own title and icon. The list comes from pc-containerd (`list`, then `apps` and
-`icon` for each container) at start and every 2 minutes, and is published only when it changed. Launching asks pc-containerd to `exec` the app's argv (field codes already
+`icon` for each container) and is published only when it changed.
+
+pc-containerd has no change signal, so the service looks again on its own thread
+(`core/AppWatch.kt`): `list` every 5 s while a container runs and every 30 s otherwise; `apps` only for
+the running containers, for a container seen for the first time and once more right after a container
+stops (stopped containers cannot install anything, so their list is remembered). The launcher is
+touched only when the list of apps differs from the last one, and a container that could not be read
+keeps its entries. The app holds `UNLIMITED_SHORTCUTS_API_CALLS` (a signature permission) so these
+updates are not cut by ShortcutManager's daily limit for background apps. Launching asks pc-containerd to `exec` the app's argv (field codes already
 removed by the daemon; `core/DesktopExec.kt` parses the Exec line when there is no argv) with the
 Wayland environment (`core/Launch.kt`). Only apps the catalog knows run: no argv travels in an intent.
+
+### X11 apps
+
+xwayland-satellite (started by pc-containerd in every container as `xwayland-satellite :0`) runs
+Xwayland rootless, acts as its window manager, and is a plain Wayland client of this compositor: every
+X11 toplevel is an `xdg_toplevel` (title and `WM_CLASS` as title and app id), menus and tooltips are
+`xdg_popup`s, scaling goes through `wp_viewporter` and `wp_fractional_scale_v1`. It needs `xdg_wm_base`
+(2 or later), `wl_compositor` (4 or later), `wl_subcompositor`, `wl_shm` and `wp_viewporter`, and it
+passes `wl_seat`, `wl_output`, `zxdg_output_manager_v1`, `zwp_linux_dmabuf_v1` (Xwayland's glamor finds
+the GPU from the feedback's main device), relative pointer and pointer constraints on to Xwayland. It
+uses `zxdg_decoration_manager_v1` (server side here, so it draws no frame of its own) and
+`xdg_activation_v1`: an X11 window asking for focus raises its Android task
+(`WindowRequest.ACTIVATE`, `ActivityManager.AppTask.moveToFront`). Activation tokens are random, kept
+for the newest 64 and work once (`native/core/activation_tokens.cc`).
+
+Optional protocols it can use that are not offered: `zwp_primary_selection_device_manager_v1` and a
+real `wl_data_device_manager` (the clipboard is phase 3), `zxdg_exporter_v2` (xdg-foreign: windows of
+one app across clients), `zwp_tablet_manager_v2` (tablets) and `wp_linux_drm_syncobj_manager_v1`
+(explicit sync), and `wl_drm` (Mesa's old buffer protocol; Xwayland's glamor is expected to take the
+GPU from linux-dmabuf's feedback instead, and falls back to drawing in software when it cannot).
+
+### Audio
+
+Inside every container PipeWire's default sink writes raw PCM, **S16LE, 48000 Hz, stereo interleaved**,
+into the FIFO `/run/pc-wayland/audio-out` (`/data/misc/pc-wayland/<user>/audio-out` on Android, next to
+`wayland-0`). The service makes it once the folder exists (`mkfifo`, then `chmod 0666`: Android services
+run with umask 077 and container users are mapped uids) and replaces anything else found at that path.
+One thread (`AudioOut`) keeps the FIFO open for reading and writing (a writer may come and go without an
+end of file, and a writer never waits for a reader), shrinks the pipe to 16 KiB (about 85 ms) so a
+writer is never far ahead, and hands whole frames to `AudioPlayer`: an `AudioTrack` with
+`USAGE_MEDIA`/`CONTENT_TYPE_MUSIC`, low latency mode and a 60 ms buffer (or Android's minimum when
+larger). A gap of 200 ms pauses the track (a silent source makes no underruns), 5 s of quiet release
+it, and new data starts it again (`core/AudioOut.kt`: format, frame cutting, idle policy).
 
 ### Processes and the socket
 
@@ -137,6 +186,7 @@ and tries again every 5 s.
 | wl_shm (ARGB8888, XRGB8888, ABGR8888, XBGR8888) | 1 |
 | wl_seat (pointer, keyboard) | 9 |
 | wl_output | 4 |
+| zxdg_output_manager_v1 | 3 |
 | wl_data_device_manager (stub: no selection, no drag) | 3 |
 | xdg_wm_base | 6 |
 | zxdg_decoration_manager_v1 (always server side) | 1 |
@@ -146,6 +196,7 @@ and tries again every 5 s.
 | wp_fractional_scale_manager_v1 | 1 |
 | zwp_relative_pointer_manager_v1 | 1 |
 | zwp_pointer_constraints_v1 (locked; confined is accepted, never active) | 1 |
+| xdg_activation_v1 (raises the window's task) | 1 |
 
 The XML files are in `protocol/` (wayland-protocols 1.50, see `protocol/SOURCE`); the core protocol
 comes from `external/wayland`.
@@ -157,18 +208,18 @@ comes from `external/wayland`.
 | `native/core` | Plain C++: regions, xdg configure/ack rules, popup positioning, scale math, keymap text, formats and modifiers, minigbm handle, dmabuf checks, shm copy damage, cursor pixels, socket, task queue |
 | `native/wl` | The Wayland server: surfaces and subsurfaces, xdg-shell, decorations, seat, outputs and friends, linux-dmabuf; `Scene` is what it asks of Android |
 | `native/android` | The `Scene` on Android (`Presenter`), buffer import, EGL formats, the compositor thread, JNI |
-| `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines, shortcut plan, key layouts, pointer mapping, launch bounds, SVG icons |
-| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService` |
+| `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines, shortcut plan, app watch, key layouts, pointer mapping, launch bounds, SVG icons, audio format and idle policy |
+| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService`, `AudioOut`, `AudioPlayer` |
 
 ## Tests
 
 ```sh
-make -C native test         # 116 C++ tests: core units, and the server driven by a real Wayland client
+make -C native test         # 131 C++ tests: core units, and the server driven by a real Wayland client
 make -C native memcheck     # the same under valgrind (leaks and invalid accesses fail)
-core/run_tests.sh           # 59 JUnit tests of core/ (external/kotlinc, JUnit from prebuilts)
+core/run_tests.sh           # 91 JUnit tests of core/ (external/kotlinc, JUnit from prebuilts)
 python3 -m unittest discover -s tests   # UI strings: both languages, placeholders, no em dash
 tools/typecheck_native.sh   # native/ for Android (NDK clang + the tree's newer headers), syntax only
-tools/typecheck.sh          # Kotlin against a previous build's framework.jar
+tools/typecheck.sh          # Kotlin against a previous build's framework.jar and core-libart.jar
 ```
 
 The server tests (`native/tests/test_wl_*.cc`) connect a libwayland-client over a socketpair and check
@@ -193,7 +244,8 @@ The device runs permissive. Enforcing needs, at least: a type for `/data/misc/pc
 socket that `system_app` can create and the container processes can connect to; `system_app` connecting
 to `pc_containerd`'s socket; SurfaceFlinger (and the HWC and allocator) using the app's dmabuf and memfd
 fds (`fd use` on `system_app`, the client's `dmabuf_heap_device`/GPU buffer types and `appdomain_tmpfs`);
-`system_app` reading `/dev/dri/renderD*` attributes (for the main device number).
+`system_app` reading `/dev/dri/renderD*` attributes (for the main device number); `system_app` creating,
+reading and writing the `audio-out` FIFO there and the container processes writing it.
 
 ## Not done yet (phase 3)
 
@@ -203,9 +255,9 @@ Clean places to add them:
   `onCreateInputConnection` would feed it.
 - **Clipboard and drag and drop**: `native/wl/outputs.cc` has a `wl_data_device_manager` stub that
   cancels every source; a real one would bridge to `ClipboardManager`.
-- **XWayland**: not started; X11 apps do not run.
+- **Audio input** (microphone) and per-app volume: only one output stream, the containers' default sink.
 - **Touch** (`wl_touch`), tablets, pointer gestures, `zwp_confined_pointer_v1` activation,
-  `wp_cursor_shape_v1`, `xdg_activation_v1`, `linux-drm-syncobj-v1` (explicit sync), multi-plane
+  `wp_cursor_shape_v1`, `linux-drm-syncobj-v1` (explicit sync), multi-plane
   (YUV) dmabufs, `wl_surface` buffer transforms other than normal.
 
 ## Limits
@@ -219,8 +271,11 @@ Clean places to add them:
 - A maximize from the client is ignored (no app API); the configure's `maximized` state means the task
   is not freeform.
 - Only one output (the default display); a window that moves to another display keeps its scale.
+- Audio: one FIFO for every container of the user. Two containers playing at once interleave their
+  writes instead of mixing; the stream format is fixed (S16LE, 48 kHz, stereo).
 - Needs a device to validate: dmabuf import through minigbm on real GPUs (AMD, Intel, virtio-gpu),
-  SurfaceFlinger and HWC with imported buffers, pointer capture, the caption close flow, keyboard layouts.
+  SurfaceFlinger and HWC with imported buffers, pointer capture, the caption close flow, keyboard layouts,
+  X11 apps through xwayland-satellite, the audio FIFO and its latency.
 
 ## Credits
 
@@ -229,6 +284,14 @@ Built on the work of these projects, with thanks:
 - [Wayland](https://wayland.freedesktop.org/) (libwayland, wayland-scanner) and
   [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols), MIT license.
 - [xkbcommon](https://xkbcommon.org/), for keymaps.
+- [libffi](https://sourceware.org/libffi/), MIT license, used by libwayland_server.
+- [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) by Supreeeme (Shawn Wallace),
+  Mozilla Public License 2.0: what lets X11 apps run (no code taken; this compositor only offers the
+  protocols it uses).
+- [Xwayland](https://gitlab.freedesktop.org/xorg/xserver) of the X.Org server, MIT/X11 license: the X
+  server xwayland-satellite runs in the containers.
+- [PipeWire](https://pipewire.org), MIT license: the audio inside the containers that writes the
+  audio-out FIFO.
 - [minigbm](https://chromium.googlesource.com/chromiumos/platform/minigbm/) (ChromiumOS), the gralloc
   whose handle layout the dmabuf import follows.
 - [Android Open Source Project](https://source.android.com/) and [LineageOS](https://lineageos.org/):
