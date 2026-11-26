@@ -2,12 +2,16 @@ package org.lineageos.pcwayland.core
 
 /** How Linux apps are started for this compositor. */
 object Launch {
-    /** Added over pc-containerd's defaults: toolkits pick Wayland, there is no X server. */
+    /**
+     * Added over pc-containerd's defaults: toolkits pick Wayland first; X11-only apps (and toolkits
+     * without their Wayland plugin) use the X server xwayland-satellite runs in every container (:0).
+     */
     fun environment(): Map<String, String> = mapOf(
         "WAYLAND_DISPLAY" to "/run/pc-wayland/wayland-0",
+        "DISPLAY" to ":0",
         "XDG_SESSION_TYPE" to "wayland",
-        "GDK_BACKEND" to "wayland",
-        "QT_QPA_PLATFORM" to "wayland",
+        "GDK_BACKEND" to "wayland,x11",
+        "QT_QPA_PLATFORM" to "wayland;xcb",
         "SDL_VIDEODRIVER" to "wayland",
         "CLUTTER_BACKEND" to "wayland",
         "MOZ_ENABLE_WAYLAND" to "1",
