@@ -72,6 +72,8 @@ void onGlobal(void* data, wl_registry* registry, uint32_t name, const char* inte
     if (i == "wp_presentation") c->presentation = bindGlobal<wp_presentation>(registry, name, &wp_presentation_interface, 1);
     if (i == "wp_fractional_scale_manager_v1") c->fractional = bindGlobal<wp_fractional_scale_manager_v1>(registry, name, &wp_fractional_scale_manager_v1_interface, 1);
     if (i == "zwp_relative_pointer_manager_v1") c->relative = bindGlobal<zwp_relative_pointer_manager_v1>(registry, name, &zwp_relative_pointer_manager_v1_interface, 1);
+    if (i == "zxdg_output_manager_v1") c->xdgOutputs = bindGlobal<zxdg_output_manager_v1>(registry, name, &zxdg_output_manager_v1_interface, 3);
+    if (i == "xdg_activation_v1") c->activation = bindGlobal<xdg_activation_v1>(registry, name, &xdg_activation_v1_interface, 1);
     if (i == "zwp_pointer_constraints_v1") c->constraints = bindGlobal<zwp_pointer_constraints_v1>(registry, name, &zwp_pointer_constraints_v1_interface, 1);
 }
 
@@ -83,7 +85,7 @@ const xdg_wm_base_listener kWmBase = {onPing};
 
 void onOutputGeometry(void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {}
 void onOutputMode(void*, wl_output*, uint32_t, int32_t, int32_t, int32_t) {}
-void onOutputDone(void*, wl_output*) {}
+void onOutputDone(void* data, wl_output*) { static_cast<Events*>(data)->outputDone++; }
 void onOutputScale(void* data, wl_output*, int32_t scale) { static_cast<Events*>(data)->outputScale = scale; }
 void onOutputName(void*, wl_output*, const char*) {}
 void onOutputDescription(void*, wl_output*, const char*) {}

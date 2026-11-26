@@ -18,7 +18,9 @@
 #include "viewporter-client-protocol.h"
 #include "wl/scene.h"
 #include "wl/server.h"
+#include "xdg-activation-v1-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
+#include "xdg-output-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
 namespace test {
@@ -85,6 +87,7 @@ struct Events {
     std::vector<uint32_t> frameDone;
     uint32_t fractionalScale = 0;
     int32_t outputScale = 0;
+    int outputDone = 0;
     int32_t preferredBufferScale = 0;
     std::vector<std::string> surfaceEvents;
     std::vector<uint64_t> formats;  // dmabuf table entries as format << 32 ^ modifier low bits
@@ -135,6 +138,8 @@ public:
     wp_fractional_scale_manager_v1* fractional = nullptr;
     zwp_relative_pointer_manager_v1* relative = nullptr;
     zwp_pointer_constraints_v1* constraints = nullptr;
+    zxdg_output_manager_v1* xdgOutputs = nullptr;
+    xdg_activation_v1* activation = nullptr;
     std::vector<std::string> globals;
     std::map<std::string, uint32_t> versions;
     Events events;

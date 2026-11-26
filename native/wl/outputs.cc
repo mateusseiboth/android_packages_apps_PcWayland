@@ -10,6 +10,7 @@
 #include "fractional-scale-v1-server-protocol.h"
 #include "presentation-time-server-protocol.h"
 #include "viewporter-server-protocol.h"
+#include "xdg-output-unstable-v1-server-protocol.h"
 #include "wl/server.h"
 #include "wl/surface.h"
 
@@ -17,6 +18,9 @@ namespace pcwl {
 namespace {
 
 constexpr uint32_t kOutputVersion = 4;
+constexpr uint32_t kXdgOutputVersion = 3;
+constexpr const char* kOutputName = "android-0";
+constexpr const char* kOutputDescription = "Android display";
 constexpr uint32_t kPresentationVersion = 1;
 constexpr uint32_t kViewporterVersion = 1;
 constexpr uint32_t kFractionalVersion = 1;
@@ -45,6 +49,28 @@ void bindOutput(wl_client* client, void* data, uint32_t version, uint32_t id) {
         outputsOf(r).removeOutput(r);
     });
     outputs->addOutput(resource);
+}
+
+// ---- zxdg_output_manager_v1 ----
+
+const struct zxdg_output_v1_interface kXdgOutputImpl = {destroyRequest};
+
+void managerGetXdgOutput(wl_client* client, wl_resource* r, uint32_t id, wl_resource* output) {
+    wl_resource* resource =
+        createResource(client, &zxdg_output_v1_interface, uint32_t(wl_resource_get_version(r)), id);
+    if (!resource) return;
+    auto* outputs = static_cast<Outputs*>(wl_resource_get_user_data(r));
+    wl_resource_set_implementation(resource, &kXdgOutputImpl, outputs, [](wl_resource* x) {
+        outputsOf(x).removeXdgOutput(x);
+    });
+    outputs->addXdgOutput(resource, output);
+}
+
+const struct zxdg_output_manager_v1_interface kXdgOutputManagerImpl = {destroyRequest, managerGetXdgOutput};
+
+void bindXdgOutputManager(wl_client* client, void* data, uint32_t version, uint32_t id) {
+    wl_resource* resource = createResource(client, &zxdg_output_manager_v1_interface, version, id);
+    if (resource) wl_resource_set_implementation(resource, &kXdgOutputManagerImpl, data, nullptr);
 }
 
 // ---- wp_presentation ----
@@ -203,6 +229,7 @@ void bindDataDeviceManager(wl_client* client, void* data, uint32_t version, uint
 Outputs::Outputs(Server& server) : server_(server) {
     wl_display* d = server.display();
     wl_global_create(d, &wl_output_interface, kOutputVersion, this, bindOutput);
+    wl_global_create(d, &zxdg_output_manager_v1_interface, kXdgOutputVersion, this, bindXdgOutputManager);
     wl_global_create(d, &wp_presentation_interface, kPresentationVersion, this, bindPresentation);
     wl_global_create(d, &wp_viewporter_interface, kViewporterVersion, this, bindViewporter);
     wl_global_create(d, &wp_fractional_scale_manager_v1_interface, kFractionalVersion, this, bindFractional);
@@ -216,7 +243,35 @@ void Outputs::addOutput(wl_resource* resource) {
     sendOutputState(resource);
 }
 
-void Outputs::removeOutput(wl_resource* resource) { std::erase(outputs_, resource); }
+void Outputs::removeOutput(wl_resource* resource) {
+    std::erase(outputs_, resource);
+    for (XdgOutput& x : xdgOutputs_) {
+        if (x.output == resource) x.output = nullptr;
+    }
+}
+
+// Version 3 ends the events with the wl_output's done; older ones with their own.
+void Outputs::addXdgOutput(wl_resource* xdgOutput, wl_resource* output) {
+    xdgOutputs_.push_back({xdgOutput, output});
+    sendLogicalGeometry(xdgOutput);
+    if (wl_resource_get_version(xdgOutput) >= ZXDG_OUTPUT_V1_NAME_SINCE_VERSION) {
+        zxdg_output_v1_send_name(xdgOutput, kOutputName);
+        zxdg_output_v1_send_description(xdgOutput, kOutputDescription);
+    }
+    if (wl_resource_get_version(xdgOutput) < 3) return zxdg_output_v1_send_done(xdgOutput);
+    if (output && wl_resource_get_version(output) >= WL_OUTPUT_DONE_SINCE_VERSION) wl_output_send_done(output);
+}
+
+void Outputs::removeXdgOutput(wl_resource* xdgOutput) {
+    std::erase_if(xdgOutputs_, [xdgOutput](const XdgOutput& x) { return x.resource == xdgOutput; });
+}
+
+void Outputs::sendLogicalGeometry(wl_resource* xdgOutput) {
+    const ServerConfig& c = server_.config();
+    Size logical = logicalSizeOf(c.displayWidthPx, c.displayHeightPx, c.density);
+    zxdg_output_v1_send_logical_position(xdgOutput, 0, 0);
+    zxdg_output_v1_send_logical_size(xdgOutput, logical.width, logical.height);
+}
 
 void Outputs::addFractional(wl_resource* resource) {
     fractionals_.push_back(resource);
@@ -234,8 +289,13 @@ void Outputs::sendOutputState(wl_resource* r) {
                         c.displayHeightPx, c.refreshMilliHz);
     if (version >= WL_OUTPUT_SCALE_SINCE_VERSION) wl_output_send_scale(r, outputScaleFor(c.density));
     if (version >= WL_OUTPUT_NAME_SINCE_VERSION) {
-        wl_output_send_name(r, "android-0");
-        wl_output_send_description(r, "Android display");
+        wl_output_send_name(r, kOutputName);
+        wl_output_send_description(r, kOutputDescription);
+    }
+    for (const XdgOutput& x : xdgOutputs_) {
+        if (x.output != r) continue;
+        sendLogicalGeometry(x.resource);
+        if (wl_resource_get_version(x.resource) < 3) zxdg_output_v1_send_done(x.resource);
     }
     if (version >= WL_OUTPUT_DONE_SINCE_VERSION) wl_output_send_done(r);
 }

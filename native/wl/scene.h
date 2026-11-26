@@ -27,7 +27,7 @@ struct WindowInfo {
     Size maxSize;
 };
 
-enum class WindowRequest { Fullscreen, ExitFullscreen, Minimize, Maximize, ExitMaximize };
+enum class WindowRequest { Fullscreen, ExitFullscreen, Minimize, Maximize, ExitMaximize, Activate };
 
 // One surface of a window's tree, as it should look after the commit. Positions are logical and
 // relative to the parent node (the window's content origin for the root).

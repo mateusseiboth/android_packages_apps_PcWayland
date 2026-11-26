@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <ctime>
 
+#include "wl/activation.h"
 #include "wl/dmabuf.h"
 #include "wl/outputs.h"
 #include "wl/seat.h"
@@ -79,6 +80,7 @@ Server::Server(Scene& scene, ServerConfig config)
     outputs_ = std::make_unique<Outputs>(*this);
     seat_ = std::make_unique<Seat>(*this);
     dmabuf_ = std::make_unique<Dmabuf>(*this);
+    activation_ = std::make_unique<Activation>(*this);
     throttleTimer_ = wl_event_loop_add_timer(loop_, &Server::onThrottleTimer, this);
     wl_event_source_timer_update(throttleTimer_, kThrottleMs);
 }
@@ -87,6 +89,7 @@ Server::~Server() {
     wl_display_destroy_clients(display_);
     if (throttleTimer_) wl_event_source_remove(throttleTimer_);
     frames_.clear();
+    activation_.reset();
     dmabuf_.reset();
     seat_.reset();
     outputs_.reset();

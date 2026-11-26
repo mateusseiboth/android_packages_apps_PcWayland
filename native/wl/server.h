@@ -23,6 +23,7 @@ class Window;
 class Seat;
 class Outputs;
 class Dmabuf;
+class Activation;
 
 struct ServerConfig {
     double density = 1.0;
@@ -105,6 +106,7 @@ private:
     std::unique_ptr<Seat> seat_;
     std::unique_ptr<Outputs> outputs_;
     std::unique_ptr<Dmabuf> dmabuf_;
+    std::unique_ptr<Activation> activation_;
     std::map<WindowId, Window*> windows_;
     std::vector<WindowId> presentQueue_;
     std::map<uint64_t, std::unique_ptr<PendingFrame>> frames_;
