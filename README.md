@@ -3,7 +3,8 @@
 The Wayland compositor of LineageOS for PCs. Linux apps running in the containers of
 [PcTerminal](../PcTerminal) (`pc-containerd`) connect to it, and **every Linux window becomes its own
 Android window**: its own task, freeform in desktop windowing, with Android's caption (title, icon,
-minimize, maximize, close). Nothing is composed into one big surface: each Wayland surface is its own
+minimize, maximize, close), or with no caption at all when the app draws its own title bar (GTK4 and
+libadwaita header bars). Nothing is composed into one big surface: each Wayland surface is its own
 `ASurfaceControl`, and client buffers go to SurfaceFlinger as they are (dmabufs without a copy).
 
 Phase 2 of Linux apps. X11 apps run through xwayland-satellite, and the containers' sound plays on
@@ -17,6 +18,8 @@ Android. Text input (IME), the clipboard, drag and drop and touch are phase 3 (s
   Terminal.
 - An app's windows open as normal Android windows. The caption's close button asks the app to close
   (it may ask to save first); an app that keeps its window gets it back.
+- Apps that draw their own title bar (GTK4, libadwaita: GNOME apps) show only their own: dragging it
+  moves the window, its maximize, minimize and close buttons work, and the window edges resize it.
 - Apps started from a Terminal shell open their windows the same way: pc-containerd starts every
   command with `WAYLAND_DISPLAY=/run/pc-wayland/wayland-0`.
 - X11 apps (VLC 3, older toolkits) work too: pc-containerd runs
@@ -48,11 +51,16 @@ Android. Text input (IME), the clipboard, drag and drop and touch are phase 3 (s
 ### Windows
 
 1. A client makes an `xdg_toplevel` and commits without a buffer: the compositor answers with a
-   configure of 0x0 (the client picks its size) and server-side decorations.
+   configure of 0x0 (the client picks its size) and, to a client that asks
+   (`zxdg_toplevel_decoration_v1`: Qt, xwayland-satellite), server-side decorations.
 2. The first buffer after the ack maps the toplevel. Only now does Android hear of it
    (`NativeCompositor.onWindowMapped`): `WindowHub` starts a `WindowActivity` in a new task
    (`NEW_TASK | MULTIPLE_TASK | NEW_DOCUMENT`, `documentLaunchMode="always"`) with launch bounds of the
-   client's size times the density, centered.
+   client's size times the density, centered, plus Android's caption above it. A toplevel that had no
+   decoration object when it was first mapped draws its own title bar (GTK4 and libadwaita never bind
+   `zxdg_decoration_manager_v1`): it is *self-decorated* (`WindowInfo.isSelfDecorated`) and gets a
+   `SelfDecoratedWindowActivity` instead, with no caption height in its launch bounds (see
+   "Self-decorated windows").
 3. The Activity's content is a `WaylandView` (a `SurfaceView` above the window). Its `SurfaceControl`
    goes to native code (`ASurfaceControl_fromJava`) and becomes the parent of the window's layers. Its
    size becomes the next configure (logical size = pixels / density); focus, fullscreen and stopped
@@ -61,12 +69,42 @@ Android. Text input (IME), the clipboard, drag and drop and touch are phase 3 (s
    app's desktop file names (looked up by app id).
 5. Unmapping or destroying the toplevel finishes the Activity. Closing the Activity sends
    `xdg_toplevel.close`; if the client still has the window mapped 1.5 s later, the Activity comes back.
-6. `set_fullscreen` uses `Activity.requestFullscreenMode`, `set_minimized` moves the task back.
-   `set_maximized` has no app API in Android: the caption's maximize button does it.
+6. `set_fullscreen` uses `Activity.requestFullscreenMode`, `set_minimized` moves the task back
+   (`moveTaskToBack`). `set_maximized` moves the freeform task over the display without its bars
+   (`AppTask.moveTaskTo`, the window repositioning API) and `unset_maximized` puts it back where it was.
+   A window filling those bounds, or a task that is not freeform, gets the `maximized` configure state,
+   whoever maximized it; focus gives `activated`. `wm_capabilities` lists fullscreen, maximize and
+   minimize.
 
 Popups (`xdg_popup`) and subsurfaces are child layers of their parent's layer in the same Activity.
 Popups are kept inside the window with the positioner's flip, slide and resize rules
 (`native/core/positioner.cc`); grabbing popups are dismissed by a click outside them.
+
+### Self-decorated windows
+
+Desktop windowing's caption also carries the window's resize edges (WMShell's
+`DragResizeInputListener`), so dropping the caption alone would lose resizing. Our frameworks/base
+(branch `pc`) adds a manifest property instead: an activity declaring
+
+```xml
+<property android:name="org.lineageos.desktop.PROPERTY_SELF_DECORATED" android:value="true" />
+```
+
+gets, in its freeform tasks, a window decoration with resize edges, rounded corners and shadows but no
+header and no handle, so the content starts at the top of the task bounds
+(`DesktopModeCompatPolicy.isTopActivitySelfDecorated`, read with `PackageManager.getProperty` and kept per
+component; `DefaultWindowDecoration` picks `NO_CAPTION` for it). `SelfDecoratedWindowActivity` is
+`WindowActivity` with that property.
+
+The client's header bar drives the window:
+
+- `xdg_toplevel.move` and `xdg_toplevel.resize` (with its edges) reach the Activity
+  (`Scene::onWindowDrag`) while a button is held: the task then follows the pointer
+  (`TaskDrag`, bounds from `core/WindowDrag.kt`), one `AppTask.moveTaskTo` at a time, until the button
+  is released. The client gets no motion during the drag, only the release. `View.startMovingTask` is a
+  stub in this Android (it returns false), and WMShell's own drag path cannot be started by an app.
+- Maximize, minimize and fullscreen as above; the client closes its own window.
+- The window edges resize the task through WMShell, as for any freeform window.
 
 ### Buffers
 
@@ -208,13 +246,13 @@ comes from `external/wayland`.
 | `native/core` | Plain C++: regions, xdg configure/ack rules, popup positioning, scale math, keymap text, formats and modifiers, minigbm handle, dmabuf checks, shm copy damage, cursor pixels, socket, task queue |
 | `native/wl` | The Wayland server: surfaces and subsurfaces, xdg-shell, decorations, seat, outputs and friends, linux-dmabuf; `Scene` is what it asks of Android |
 | `native/android` | The `Scene` on Android (`Presenter`), buffer import, EGL formats, the compositor thread, JNI |
-| `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines, shortcut plan, app watch, key layouts, pointer mapping, launch bounds, SVG icons, audio format and idle policy |
-| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService`, `AudioOut`, `AudioPlayer` |
+| `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines, shortcut plan, app watch, key layouts, pointer mapping, launch bounds, window drags, SVG icons, audio format and idle policy |
+| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `SelfDecoratedWindowActivity`, `TaskBounds`, `TaskDrag`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService`, `AudioOut`, `AudioPlayer` |
 
 ## Tests
 
 ```sh
-make -C native test         # 131 C++ tests: core units, and the server driven by a real Wayland client
+make -C native test         # 132 C++ tests: core units, and the server driven by a real Wayland client
 make -C native memcheck     # the same under valgrind (leaks and invalid accesses fail)
 core/run_tests.sh           # 91 JUnit tests of core/ (external/kotlinc, JUnit from prebuilts)
 python3 -m unittest discover -s tests   # UI strings: both languages, placeholders, no em dash
@@ -237,6 +275,9 @@ wayland-scanner. In Soong, `PcWaylandCoreTests` runs the Kotlin tests (`atest`-a
   `libsync`, `liblog`, `libcutils`), `PcWaylandCore`, `PcWaylandCoreTests`, and the generated protocol
   code (`pcwayland_protocol_sources`, `pcwayland_protocol_server_headers`, from `wayland_scanner`).
 - R8 is off for the app: the compositor calls `NativeCompositor`'s callbacks through JNI.
+- `frameworks/base` (branch `pc`): `org.lineageos.desktop.PROPERTY_SELF_DECORATED` in
+  `DesktopModeCompatPolicy` and WMShell's `DefaultWindowDecoration`. Without it a self-decorated window
+  shows Android's caption above its own title bar.
 
 ### SELinux
 
@@ -268,8 +309,11 @@ Clean places to add them:
   transforms, fill and stroke, opacity, linear and radial gradients). Group opacity is applied per
   shape, a radial gradient's focus is ignored, and `use`, clip paths, masks, filters, patterns and text
   are skipped. XPM icons show a letter tile.
-- A maximize from the client is ignored (no app API); the configure's `maximized` state means the task
-  is not freeform.
+- A self-decorated window moves and resizes through one task move request at a time (each is a shell
+  transition), so it follows the pointer less smoothly than a caption drag. Whether a window is
+  self-decorated is decided when it is first mapped; a client that drops its decoration object later
+  keeps Android's caption. A maximized window is one whose bounds equal the display without its bars
+  as the app computes them.
 - Only one output (the default display); a window that moves to another display keeps its scale.
 - Audio: one FIFO for every container of the user. Two containers playing at once interleave their
   writes instead of mixing; the stream format is fixed (S16LE, 48 kHz, stereo).
