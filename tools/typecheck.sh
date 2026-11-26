@@ -33,6 +33,9 @@ open(sys.argv[2], "w").write("package org.lineageos.pcwayland\n\nobject R {\n" +
 PY
 
 CP=$INTER/frameworks/base/framework-minus-apex/android_common/combined/framework.jar
+# android.system (Os, OsConstants) lives in the ART module's core library, not in framework.jar.
+CORE_LIBART=$(ls "$INTER"/libcore/core-libart/android_common*/javac/core-libart.jar 2>/dev/null | head -1)
+[ -n "$CORE_LIBART" ] && CP=$CP:$CORE_LIBART
 JAVA_OPTS="-Xmx1536m" nice -n 19 "$TOP/external/kotlinc/bin/kotlinc" -no-reflect -jvm-target 21 \
   -cp "$CP" -d "$WORK/out" "$HERE/core/src" "$HERE/src" "$WORK/gen"
 echo "typecheck: ok"
