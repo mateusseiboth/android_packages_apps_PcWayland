@@ -109,7 +109,7 @@ open class WindowActivity : Activity() {
     private fun maximize() {
         if (!isInMultiWindowMode || task.isMaximized()) return sendStates()
         boundsBeforeMaximize = task.current()
-        task.moveTo(task.stable(), ::sendStates)
+        task.moveTo(task.stable(), then = ::sendStates)
     }
 
     private fun restore() {
@@ -118,7 +118,7 @@ open class WindowActivity : Activity() {
         val bounds = boundsBeforeMaximize
             ?: WindowPlacement.launchBounds(0, 0, 1.0, display.right - display.left, display.bottom - display.top, 0)
         boundsBeforeMaximize = null
-        task.moveTo(bounds, ::sendStates)
+        task.moveTo(bounds, then = ::sendStates)
     }
 
     private fun moveTaskToFront() {

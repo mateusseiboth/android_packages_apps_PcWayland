@@ -103,6 +103,11 @@ The client's header bar drives the window:
   (`TaskDrag`, bounds from `core/WindowDrag.kt`), one `AppTask.moveTaskTo` at a time, until the button
   is released. The client gets no motion during the drag, only the release. `View.startMovingTask` is a
   stub in this Android (it returns false), and WMShell's own drag path cannot be started by an app.
+- With several displays the window stays on its display while the button is held. Android keeps sending
+  a drag that crossed onto another display to the window, in its own display's coordinates; a move
+  released there puts the task on the display under the pointer (`moveTaskTo` with that display), placed
+  through the display topology (`DisplayManager.getDisplayTopology`, `core/DisplayLayout.kt`), the same
+  size in dp and kept inside that display.
 - Maximize, minimize and fullscreen as above; the client closes its own window.
 - The window edges resize the task through WMShell, as for any freeform window.
 

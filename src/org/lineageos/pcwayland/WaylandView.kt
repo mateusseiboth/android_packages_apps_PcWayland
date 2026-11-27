@@ -112,8 +112,10 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     }
 
     // The client gets no motion while its window moves under the pointer, only the release.
+    // A release may land the window on another display; a cancel only stops it where it is.
     private fun onDrag(active: TaskDrag, event: MotionEvent): Boolean {
-        active.onPointer(event.rawX, event.rawY)
+        val step = mapOf(MotionEvent.ACTION_UP to active::onRelease).getOrDefault(event.actionMasked, active::onPointer)
+        step(event.rawX, event.rawY)
         if (event.actionMasked !in DRAG_ENDS) return true
         drag = null
         sendButtons(0, event.eventTime)
