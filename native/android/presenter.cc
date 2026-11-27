@@ -96,7 +96,10 @@ Presenter::Presenter(JavaBridge& bridge, std::shared_ptr<TaskQueue> queue, uint3
 
 Presenter::~Presenter() {
     for (auto& [id, window] : windows_) {
-        for (auto& [nodeId, node] : window.nodes) ASurfaceControl_release(node.control);
+        for (auto& [nodeId, node] : window.nodes) {
+            ASurfaceControl_release(node.content);
+            ASurfaceControl_release(node.control);
+        }
         if (window.root) ASurfaceControl_release(window.root);
     }
 }
@@ -165,6 +168,7 @@ Presenter::Node& Presenter::nodeFor(WindowLayers& window, const NodeState& state
     ASurfaceControl* parent = state.parent ? window.nodes.at(state.parent).control : window.root;
     Node& node = window.nodes[state.id];
     node.control = ASurfaceControl_create(parent, "pc-wayland surface");
+    node.content = ASurfaceControl_create(node.control, "pc-wayland buffer");
     node.parent = state.parent;
     return node;
 }
@@ -174,6 +178,7 @@ void Presenter::removeNode(ASurfaceTransaction* t, WindowLayers& window, NodeId 
     auto found = window.nodes.find(id);
     if (found == window.nodes.end()) return;
     ASurfaceTransaction_reparent(t, found->second.control, nullptr);
+    released.push_back(found->second.content);
     released.push_back(found->second.control);
     window.nodes.erase(found);
 }
@@ -228,7 +233,7 @@ void Presenter::setShmBuffer(ASurfaceTransaction* t, Node& node, const NodeState
             slot->isBusy = false;
         });
     };
-    ASurfaceTransaction_setBufferWithRelease(t, node.control, slot->buffer, acquire, context, onBufferReleased);
+    ASurfaceTransaction_setBufferWithRelease(t, node.content, slot->buffer, acquire, context, onBufferReleased);
 }
 
 void Presenter::setDmabuf(ASurfaceTransaction* t, Node& node, const NodeState& state) {
@@ -246,7 +251,7 @@ void Presenter::setDmabuf(ASurfaceTransaction* t, Node& node, const NodeState& s
     context->onRelease = [queue = queue_, this, buffer](int releaseFence) {
         queue->post([this, buffer, releaseFence] { afterFence(releaseFence, [buffer] { buffer->unlock(); }); });
     };
-    ASurfaceTransaction_setBufferWithRelease(t, node.control, hardwareBuffer, exportReadFence(*buffer), context,
+    ASurfaceTransaction_setBufferWithRelease(t, node.content, hardwareBuffer, exportReadFence(*buffer), context,
                                              onBufferReleased);
 }
 
@@ -257,15 +262,17 @@ void Presenter::placeNode(ASurfaceTransaction* t, Node& node, const NodeState& s
     ASurfaceTransaction_setVisibility(t, node.control,
                                       state.isVisible ? ASURFACE_TRANSACTION_VISIBILITY_SHOW
                                                       : ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+    // The buffer sits between the children below the surface (z < 0) and those above it.
+    ASurfaceTransaction_setZOrder(t, node.content, 0);
     if (!state.buffer) return;
     Placement placement = placementOf(state.content, density);
     ARect crop = rectOf(placement.crop);
-    ASurfaceTransaction_setCrop(t, node.control, crop);
-    ASurfaceTransaction_setScale(t, node.control, float(placement.scaleX), float(placement.scaleY));
+    ASurfaceTransaction_setCrop(t, node.content, crop);
+    ASurfaceTransaction_setScale(t, node.content, float(placement.scaleX), float(placement.scaleY));
     auto info = findFormat(state.buffer->drmFormat());
     bool isOpaque = info && info->isOpaque;
     ASurfaceTransaction_setBufferTransparency(
-        t, node.control, isOpaque ? ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE : ASURFACE_TRANSACTION_TRANSPARENCY_TRANSLUCENT);
+        t, node.content, isOpaque ? ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE : ASURFACE_TRANSACTION_TRANSPARENCY_TRANSLUCENT);
 }
 
 void Presenter::watchFrame(ASurfaceTransaction* t, uint64_t frameId) {
@@ -307,7 +314,7 @@ void Presenter::present(const WindowFrame& frame) {
         if (state.hasNewBuffer && state.buffer) {
             if (state.buffer->kind() == Buffer::Kind::Shm) setShmBuffer(t, node, state);
             if (state.buffer->kind() == Buffer::Kind::Dmabuf) setDmabuf(t, node, state);
-            setDamage(t, node.control, state.damage);
+            setDamage(t, node.content, state.damage);
         }
         placeNode(t, node, state);
     }

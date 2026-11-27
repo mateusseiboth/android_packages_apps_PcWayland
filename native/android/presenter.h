@@ -54,8 +54,12 @@ private:
         ~Slot();
     };
 
+    // One Wayland surface: an unscaled container placed at the surface's origin (its children, the
+    // subsurfaces and popups, are placed in it), and the buffer layer inside it, which alone gets the
+    // crop and the buffer's scale. A scale on the container would scale every child again.
     struct Node {
         ASurfaceControl* control = nullptr;
+        ASurfaceControl* content = nullptr;
         NodeId parent = 0;
         std::vector<std::shared_ptr<Slot>> slots;
         std::unique_ptr<SlotDamage> damage;
