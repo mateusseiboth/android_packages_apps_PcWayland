@@ -60,7 +60,10 @@ Android. Text input (IME), the clipboard, drag and drop and touch are phase 3 (s
    decoration object when it was first mapped draws its own title bar (GTK4 and libadwaita never bind
    `zxdg_decoration_manager_v1`): it is *self-decorated* (`WindowInfo.isSelfDecorated`) and gets a
    `SelfDecoratedWindowActivity` instead, with no caption height in its launch bounds (see
-   "Self-decorated windows").
+   "Self-decorated windows"). A toplevel with a parent (`xdg_toplevel.set_parent`: dialogs, such as
+   GTK's transient and modal windows) is started by its parent's Activity, on the parent's display
+   (`setLaunchDisplayId`), centered over the parent's task; started from the service, the system would
+   put it on the display of whichever of our windows was on top.
 3. The Activity's content is a `WaylandView` (a `SurfaceView` above the window). Its `SurfaceControl`
    goes to native code (`ASurfaceControl_fromJava`) and becomes the parent of the window's layers. Its
    size becomes the next configure (logical size = pixels / density); focus, fullscreen and stopped

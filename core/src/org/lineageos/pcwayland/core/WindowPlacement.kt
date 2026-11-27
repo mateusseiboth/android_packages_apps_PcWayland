@@ -23,6 +23,20 @@ object WindowPlacement {
     }
 
     /**
+     * A window with a parent (xdg_toplevel.set_parent: a dialog) at the size [launchBounds] gives it,
+     * centered over its parent's task and kept inside the parent's display. All bounds are pixels of
+     * that display.
+     */
+    fun boundsOverParent(width: Int, height: Int, density: Double, parent: Bounds, display: Bounds, captionPx: Int): Bounds {
+        val size = launchBounds(width, height, density, display.right - display.left, display.bottom - display.top, captionPx)
+        val w = size.right - size.left
+        val h = size.bottom - size.top
+        val left = ((parent.left + parent.right - w) / 2).coerceIn(display.left, display.right - w)
+        val top = ((parent.top + parent.bottom - h) / 2).coerceIn(display.top, display.bottom - h)
+        return Bounds(left, top, left + w, top + h)
+    }
+
+    /**
      * The close button asks the app to close (xdg_toplevel.close). An app that keeps its window (it asks
      * to save first, or refuses) gets its Activity back.
      */

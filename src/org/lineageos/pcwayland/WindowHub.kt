@@ -1,5 +1,6 @@
 package org.lineageos.pcwayland
 
+import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
+import org.lineageos.pcwayland.core.Bounds
 import org.lineageos.pcwayland.core.WindowPlacement
 import org.lineageos.pcwayland.core.WindowRequest
 
@@ -14,6 +16,7 @@ import org.lineageos.pcwayland.core.WindowRequest
  * Every Linux window the compositor maps, and the Activity showing it. Each xdg_toplevel gets its own
  * task (multi-instance WindowActivity in desktop windowing's freeform mode, with Android's caption). A
  * window that draws its own title bar gets SelfDecoratedWindowActivity: resize edges, no caption.
+ * A window with a parent (a dialog) opens from its parent's Activity, on its display, over it.
  */
 class WindowHub(private val context: Context) : NativeCompositor.Listener {
     data class Record(
@@ -22,6 +25,7 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         val width: Int,
         val height: Int,
         val isSelfDecorated: Boolean,
+        val parent: Int = 0,
         var activity: WindowActivity? = null,
     )
 
@@ -54,7 +58,7 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     }
 
     override fun onWindowMapped(window: Int, title: String, appId: String, parent: Int, width: Int, height: Int, isSelfDecorated: Boolean) {
-        val record = Record(title, appId, width, height, isSelfDecorated)
+        val record = Record(title, appId, width, height, isSelfDecorated, parent)
         records[window] = record
         open(window, record)
     }
@@ -87,17 +91,34 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     }
 
     private fun open(window: Int, record: Record) {
-        val metrics = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         val density = context.resources.displayMetrics.density.toDouble()
         val frame = FRAMES.getValue(record.isSelfDecorated)
         val caption = (frame.captionDp * density).toInt()
-        val b = WindowPlacement.launchBounds(record.width, record.height, density, metrics.width(), metrics.height(), caption)
-        val options = ActivityOptions.makeBasic().setLaunchBounds(Rect(b.left, b.top, b.right, b.bottom))
+        val parent = records[record.parent]?.activity?.takeUnless { it.isFinishing }
         val intent = Intent(context, frame.activity)
             .putExtra(WindowActivity.EXTRA_WINDOW, window)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
-        context.startActivity(intent, options.toBundle())
+        parent?.let { return openOver(it, intent, record, density, caption) }
+        val metrics = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        val b = WindowPlacement.launchBounds(record.width, record.height, density, metrics.width(), metrics.height(), caption)
+        context.startActivity(intent, ActivityOptions.makeBasic().setLaunchBounds(rectOf(b)).toBundle())
     }
+
+    // Started by the parent's Activity and on its display: the system would otherwise pick the display
+    // of whichever Linux window of ours was on top, maybe another monitor than the parent's.
+    private fun openOver(parent: Activity, intent: Intent, record: Record, density: Double, caption: Int) {
+        val metrics = parent.windowManager
+        val b = WindowPlacement.boundsOverParent(
+            record.width, record.height, density, boundsOf(metrics.currentWindowMetrics.bounds),
+            boundsOf(metrics.maximumWindowMetrics.bounds), caption,
+        )
+        val options = ActivityOptions.makeBasic().setLaunchBounds(rectOf(b)).setLaunchDisplayId(parent.display.displayId)
+        parent.startActivity(intent, options.toBundle())
+    }
+
+    private fun rectOf(b: Bounds) = Rect(b.left, b.top, b.right, b.bottom)
+
+    private fun boundsOf(r: Rect) = Bounds(r.left, r.top, r.right, r.bottom)
 
     companion object {
         private const val REOPEN_DELAY_MS = 1500L
