@@ -1,5 +1,7 @@
 #include "android/importer.h"
 
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <cros_gralloc_handle.h>
 #include <cutils/native_handle.h>
 #include <linux/dma-buf.h>
@@ -51,6 +53,26 @@ native_handle_t* nativeHandleOf(const CrosHandle& handle) {
     return nh;
 }
 
+// SurfaceFlinger aborts on a buffer its GPU cannot sample, taking the whole screen down. Each imported
+// buffer is turned into an EGLImage here first, by the same driver, and refused when that fails.
+bool isSampleable(AHardwareBuffer* buffer) {
+    static EGLDisplay display = [] {
+        EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        return d != EGL_NO_DISPLAY && eglInitialize(d, nullptr, nullptr) ? d : EGL_NO_DISPLAY;
+    }();
+    static auto getClientBuffer = reinterpret_cast<PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC>(
+        eglGetProcAddress("eglGetNativeClientBufferANDROID"));
+    static auto createImage = reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(eglGetProcAddress("eglCreateImageKHR"));
+    static auto destroyImage = reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(eglGetProcAddress("eglDestroyImageKHR"));
+    if (display == EGL_NO_DISPLAY || !getClientBuffer || !createImage || !destroyImage) return false;
+    const EGLint attributes[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+    EGLImageKHR image = createImage(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, getClientBuffer(buffer),
+                                    attributes);
+    if (image == EGL_NO_IMAGE_KHR) return false;
+    destroyImage(display, image);
+    return true;
+}
+
 }  // namespace
 
 AHardwareBuffer* importDmabuf(const Buffer& buffer, BufferIds& ids) {
@@ -77,7 +99,14 @@ AHardwareBuffer* importDmabuf(const Buffer& buffer, BufferIds& ids) {
     if (error != 0) ALOGW("dmabuf %dx%d format 0x%x modifier 0x%llx: the gralloc refused it (%d)",
                           buffer.width(), buffer.height(), buffer.drmFormat(),
                           static_cast<unsigned long long>(planes.modifier), error);
-    return error == 0 ? out : nullptr;
+    if (error != 0) return nullptr;
+    if (!isSampleable(out)) {
+        ALOGW("dmabuf %dx%d format 0x%x modifier 0x%llx: the GPU cannot sample it, not shown",
+              buffer.width(), buffer.height(), buffer.drmFormat(), static_cast<unsigned long long>(planes.modifier));
+        AHardwareBuffer_release(out);
+        return nullptr;
+    }
+    return out;
 }
 
 int exportReadFence(const Buffer& buffer) {

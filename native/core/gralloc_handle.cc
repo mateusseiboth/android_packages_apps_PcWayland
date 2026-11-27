@@ -7,6 +7,7 @@ namespace pcwl {
 CrosHandle buildCrosHandle(const DmabufBuffer& buffer, const HandleExtras& extras) {
     CrosHandle handle{};
     CrosHandleBody& b = handle.body;
+    auto info = findFormat(buffer.format);
     for (int i = 0; i <= kCrosMaxPlanes; i++) b.fds[i] = -1;
     uint32_t planes = uint32_t(buffer.planes.size());
     uint64_t total = extras.reservedRegionSize;
@@ -19,12 +20,11 @@ CrosHandle buildCrosHandle(const DmabufBuffer& buffer, const HandleExtras& extra
         total += plane.size;
     }
     b.fds[planes] = extras.metadataFd;
-    auto info = findFormat(buffer.format);
     uint32_t bytesPerPixel = info ? info->bytesPerPixel : 4;
     b.id = extras.id;
     b.width = uint32_t(buffer.width);
     b.height = uint32_t(buffer.height);
-    b.format = buffer.format;
+    b.format = info ? info->handleFormat : buffer.format;
     b.format_modifier = buffer.modifier;
     b.use_flags = kBoUseTexture | kBoUseScanout;
     b.magic = kCrosGrallocMagic;

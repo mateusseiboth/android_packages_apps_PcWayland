@@ -32,10 +32,14 @@ uint32_t drmFormatOfShm(uint32_t shmFormat) {
 
 const std::vector<FormatInfo>& knownFormats() {
     static const std::vector<FormatInfo> kFormats = {
-        {kDrmArgb8888, kHalBgra8888, false, 4},     {kDrmXrgb8888, kHalBgra8888, true, 4},
-        {kDrmAbgr8888, kHalRgba8888, false, 4},     {kDrmXbgr8888, kHalRgbx8888, true, 4},
-        {kDrmRgb565, kHalRgb565, true, 2},          {kDrmAbgr2101010, kHalRgba1010102, false, 4},
-        {kDrmXbgr2101010, kHalRgba1010102, true, 4}, {kDrmAbgr16161616f, kHalRgbaFp16, false, 8},
+        {kDrmArgb8888, kHalBgra8888, false, 4, kDrmArgb8888},
+        {kDrmXrgb8888, kHalBgra8888, true, 4, kDrmArgb8888},
+        {kDrmAbgr8888, kHalRgba8888, false, 4, kDrmAbgr8888},
+        {kDrmXbgr8888, kHalRgbx8888, true, 4, kDrmXbgr8888},
+        {kDrmRgb565, kHalRgb565, true, 2, kDrmRgb565},
+        {kDrmAbgr2101010, kHalRgba1010102, false, 4, kDrmAbgr2101010},
+        {kDrmXbgr2101010, kHalRgba1010102, true, 4, kDrmAbgr2101010},
+        {kDrmAbgr16161616f, kHalRgbaFp16, false, 8, kDrmAbgr16161616f},
     };
     return kFormats;
 }

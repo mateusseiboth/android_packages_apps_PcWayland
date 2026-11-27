@@ -37,6 +37,10 @@ struct FormatInfo {
     uint32_t halFormat;
     bool isOpaque;  // the alpha channel is padding: SurfaceFlinger must ignore it
     uint32_t bytesPerPixel;
+    // The DRM format a gralloc handle states for halFormat. Android has no BGRX, so XRGB8888 travels as
+    // ARGB8888 (same bytes, the layer marked opaque): Mesa refuses an image whose handle says XRGB8888
+    // over a HAL BGRA buffer, and SurfaceFlinger aborts on a buffer it cannot texture.
+    uint32_t handleFormat;
 };
 
 struct FormatModifier {
