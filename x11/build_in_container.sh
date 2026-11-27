@@ -30,6 +30,10 @@ copy_programs() {
 	mkdir -p "$OUT/share/X11" "$OUT/share/dbus-1"
 	cp -rL /usr/share/X11/xkb "$OUT/share/X11/xkb"
 	cp -L /usr/share/dbus-1/session.conf "$OUT/share/dbus-1/session.conf"
+	# The system bus: the same dbus-daemon under its own name, so pc-containerd tells it from the
+	# session's, with our configuration. A copy, not a link: the image takes regular files only.
+	install -D -m 755 /usr/bin/dbus-daemon "$OUT/bin/pc-system-bus"
+	install -m 644 /src/system-bus.conf "$OUT/share/dbus-1/system.conf"
 }
 
 # Every library the programs load, the C library and its loader included, as plain files.
