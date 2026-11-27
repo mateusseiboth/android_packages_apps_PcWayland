@@ -85,6 +85,9 @@ struct SurfaceRequests {
         }
         s->pending_.buffer = BufferRef(Buffer::fromResource(buffer));
         s->pending_.changed |= SurfaceState::kBuffer;
+        // Since v5 the offset comes only from wl_surface.offset, often sent before this attach (GTK
+        // moves its cursor's hotspot that way): an attach must not reset it.
+        if (wl_resource_get_version(r) >= 5) return;
         s->pending_.dx = x;
         s->pending_.dy = y;
         s->pending_.changed |= SurfaceState::kOffset;
@@ -321,10 +324,10 @@ void Surface::apply(SurfaceState& state) {
         lockBuffer(state.buffer);
         hasNewBuffer_ = bool(state.buffer);
     }
-    if (changed & SurfaceState::kOffset) {
-        offsetX_ = state.dx;
-        offsetY_ = state.dy;
-    }
+    // The offset belongs to this commit only: a later commit without one does not move the surface again.
+    bool hasOffset = changed & SurfaceState::kOffset;
+    offsetX_ = hasOffset ? state.dx : 0;
+    offsetY_ = hasOffset ? state.dy : 0;
     bool wholeBuffer = (changed & (SurfaceState::kBuffer | SurfaceState::kScale)) ||
                        current_.source || current_.destination || current_.transform;
     current_.absorb(state);
