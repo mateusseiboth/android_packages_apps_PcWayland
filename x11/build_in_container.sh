@@ -9,18 +9,50 @@ OUT=/out
 dnf -y -q install dnf-plugins-core git meson ninja-build gcc patchelf binutils >/dev/null
 dnf -y -q builddep xorg-x11-server-Xwayland >/dev/null
 dnf -y -q install xwayland-satellite xkbcomp xkeyboard-config dbus-daemon >/dev/null
+# Mesa for Xwayland's glamor (GPU drawing, DRI3, GLX): EGL through glvnd, GBM and every Gallium driver.
+dnf -y -q install mesa-dri-drivers mesa-libEGL mesa-libgbm libglvnd-egl >/dev/null
 
 build_xwayland() {
 	git -c advice.detachedHead=false clone -q --depth 1 -b "$XWAYLAND_TAG" https://gitlab.freedesktop.org/xorg/xserver.git /build/xserver
-	# No glamor: Mesa's GPU drivers would have to match the bundle's libc. Buffers go through shared
-	# memory; a distro's own Xwayland, when installed, is used instead and keeps the GPU.
+	# Everything on: glamor draws on the GPU and gives clients DRI3 and GLX, so OpenGL apps (Steam, games,
+	# browsers) run accelerated with the container's own Mesa. Xwayland's own Mesa comes in the bundle.
 	meson setup /build/xserver/out /build/xserver --prefix="$ROOT" --buildtype=release \
-		-Dglamor=false -Dglx=false -Ddri3=false -Ddrm=false -Dlibdecor=false -Dxwayland_ei=false -Dxvfb=false -Dxdmcp=false \
+		-Dglamor=true -Dglx=true -Ddri3=true -Ddrm=true -Dlibdecor=false -Dxwayland_ei=false -Dxvfb=false -Dxdmcp=false \
 		-Dxkb_dir="$ROOT/share/X11/xkb" -Dxkb_bin_dir="$ROOT/bin" -Dxkb_output_dir=/tmp \
 		-Ddefault_font_path=built-ins -Dsecure-rpc=false -Dxselinux=false -Dlibunwind=false \
 		-Ddocs=false -Ddevel-docs=false
 	ninja -C /build/xserver/out | tail -3
-	install -D -m 755 /build/xserver/out/hw/xwayland/Xwayland "$OUT/bin/Xwayland"
+	install -D -m 755 /build/xserver/out/hw/xwayland/Xwayland "$OUT/bin/Xwayland.bin"
+}
+
+# Xwayland's entry: points the bundle's Mesa at its own drivers, then runs the real Xwayland. The paths
+# stay in Xwayland's environment only; the container's apps keep their distro's Mesa.
+build_launcher() {
+	cat > /build/launcher.c <<EOF
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv)
+{
+	(void)argc;
+	setenv("LIBGL_DRIVERS_PATH", "$ROOT/lib/dri", 1);
+	setenv("GBM_BACKENDS_PATH", "$ROOT/lib/gbm", 1);
+	setenv("__EGL_VENDOR_LIBRARY_DIRS", "$ROOT/share/glvnd/egl_vendor.d", 1);
+	execv("$ROOT/bin/Xwayland.bin", argv);
+	return 127;
+}
+EOF
+	gcc -O2 -Wall -Werror -o "$OUT/bin/Xwayland" /build/launcher.c
+}
+
+# Mesa as Fedora ships it: glvnd's libEGL, Mesa's EGL vendor, GBM with its DRI backend, and the Gallium
+# drivers (radeonsi, iris, crocus, i915, nouveau, r600, r300, virgl, llvmpipe).
+copy_mesa() {
+	mkdir -p "$OUT/lib/dri" "$OUT/lib/gbm" "$OUT/share/glvnd/egl_vendor.d"
+	cp -L /usr/lib64/libEGL.so.1 /usr/lib64/libEGL_mesa.so.0 /usr/lib64/libgbm.so.1 "$OUT/lib/"
+	cp -L /usr/lib64/libgallium-*.so "$OUT/lib/"
+	for driver in /usr/lib64/dri/*_dri.so; do cp -L "$driver" "$OUT/lib/dri/"; done
+	cp -L /usr/lib64/gbm/*.so "$OUT/lib/gbm/"
+	cp -L /usr/share/glvnd/egl_vendor.d/50_mesa.json "$OUT/share/glvnd/egl_vendor.d/"
 }
 
 copy_programs() {
@@ -36,13 +68,13 @@ copy_programs() {
 	install -m 644 /src/system-bus.conf "$OUT/share/dbus-1/system.conf"
 }
 
-# Every library the programs load, the C library and its loader included, as plain files.
+# Every library the programs and Mesa load, the C library and its loader included, as plain files.
 copy_libraries() {
 	mkdir -p "$OUT/lib"
-	for program in "$OUT"/bin/*; do
-		ldd "$program" | awk '/=> \//{print $3} /^\s*\/.*ld-linux/{print $1}'
+	for object in "$OUT"/bin/* "$OUT"/lib/*.so* "$OUT"/lib/dri/*.so "$OUT"/lib/gbm/*.so; do
+		ldd "$object" 2>/dev/null | awk '/=> \//{print $3} /^\s*\/.*ld-linux/{print $1}'
 	done | sort -u | while read -r lib; do
-		cp -L "$lib" "$OUT/lib/$(basename "$lib")"
+		[ -e "$OUT/lib/$(basename "$lib")" ] || cp -L "$lib" "$OUT/lib/$(basename "$lib")"
 	done
 }
 
@@ -50,14 +82,16 @@ point_at_the_bundle() {
 	for program in "$OUT"/bin/*; do
 		patchelf --set-interpreter "$ROOT/lib/ld-linux-x86-64.so.2" --set-rpath "$ROOT/lib" "$program"
 	done
-	for lib in "$OUT"/lib/*.so*; do
+	for lib in "$OUT"/lib/*.so* "$OUT"/lib/dri/*.so "$OUT"/lib/gbm/*.so; do
 		case "$(basename "$lib")" in ld-linux-*) continue ;; esac
 		patchelf --set-rpath "$ROOT/lib" "$lib"
 	done
 }
 
 build_xwayland
+build_launcher
 copy_programs
+copy_mesa
 copy_libraries
 point_at_the_bundle
 strip --strip-unneeded "$OUT"/bin/* 2>/dev/null || true

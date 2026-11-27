@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds the X11 bundle every container gets at /run/pc-x11: Xwayland (ours, built without glamor),
-# xwayland-satellite, xkbcomp, the XKB data and dbus-daemon, with their libraries and their own ld.so,
-# so they run whatever the container's distro and libc. Built in a Fedora container (podman): nothing
+# Builds the X11 bundle every container gets at /run/pc-x11: Xwayland (ours, with glamor, DRI3 and GLX, and
+# its own Mesa), xwayland-satellite, xkbcomp, the XKB data and dbus-daemon, with their libraries and their
+# own ld.so, so they run whatever the container's distro and libc. Built in a Fedora container (podman): nothing
 # is installed on the host.
 #   x11/build_bundle.sh [OUT]      default OUT: <tree>/out/pc-x11
 set -euo pipefail
