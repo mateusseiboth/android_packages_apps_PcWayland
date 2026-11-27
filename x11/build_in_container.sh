@@ -93,5 +93,6 @@ build_launcher
 copy_programs
 copy_mesa
 copy_libraries
-point_at_the_bundle
+# Before patchelf: strip rewrites the sections patchelf moved, and the loader then finds no symbol versions.
 strip --strip-unneeded "$OUT"/bin/* 2>/dev/null || true
+point_at_the_bundle
