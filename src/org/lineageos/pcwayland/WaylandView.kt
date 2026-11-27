@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.PointerIcon
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import kotlin.math.roundToInt
 import org.lineageos.pcwayland.core.PointerMapping
 
 /**
@@ -83,18 +84,23 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         return true
     }
 
-    fun setCursor(pixels: IntArray?, width: Int, height: Int, hotX: Int, hotY: Int, scale: Int) {
-        if (pixels == null || width <= 0 || height <= 0) {
+    /**
+     * The client's cursor: a [width] x [height] pixel image shown at [surfaceWidth] x [surfaceHeight]
+     * logical, its hotspot ([hotX], [hotY]) logical. Logical units become pixels with the compositor's
+     * density (the service's), the one its windows are drawn and hit-tested with.
+     */
+    fun setCursor(pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int) {
+        if (pixels == null || width <= 0 || height <= 0 || surfaceWidth <= 0 || surfaceHeight <= 0) {
             pointerIcon = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
             return
         }
-        val factor = resources.displayMetrics.density / scale.coerceAtLeast(1)
+        val density = context.applicationContext.resources.displayMetrics.density
         val image = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-        val shownWidth = (width * factor).toInt().coerceAtLeast(1)
-        val shownHeight = (height * factor).toInt().coerceAtLeast(1)
+        val shownWidth = (surfaceWidth * density).roundToInt().coerceAtLeast(1)
+        val shownHeight = (surfaceHeight * density).roundToInt().coerceAtLeast(1)
         val scaled = Bitmap.createScaledBitmap(image, shownWidth, shownHeight, true)
-        val x = (hotX * factor).coerceIn(0f, shownWidth - 1f)
-        val y = (hotY * factor).coerceIn(0f, shownHeight - 1f)
+        val x = (hotX * density).coerceIn(0f, shownWidth - 1f)
+        val y = (hotY * density).coerceIn(0f, shownHeight - 1f)
         pointerIcon = PointerIcon.create(scaled, x, y)
     }
 

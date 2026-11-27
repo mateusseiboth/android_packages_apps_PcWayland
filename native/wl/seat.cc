@@ -39,13 +39,15 @@ public:
     }
     std::optional<CursorImage> image() const {
         Buffer* buffer = surface_->hasContent() ? surface_->buffer() : nullptr;
-        if (!buffer) return std::nullopt;
+        Size size = surface_->size();
+        if (!buffer || size.width <= 0 || size.height <= 0) return std::nullopt;
         CursorImage image;
         image.width = buffer->width();
         image.height = buffer->height();
-        image.scale = surface_->bufferScale();
-        image.hotspotX = hotspotX_ * image.scale;
-        image.hotspotY = hotspotY_ * image.scale;
+        image.surfaceWidth = size.width;
+        image.surfaceHeight = size.height;
+        image.hotspotX = hotspotX_;
+        image.hotspotY = hotspotY_;
         buffer->readShm([&](const uint8_t* data, int32_t stride) {
             image.pixels = cursorPixelsOf(data, stride, image.width, image.height, buffer->drmFormat());
         });

@@ -16,7 +16,8 @@ object NativeCompositor {
         fun onWindowUnmapped(window: Int)
         fun onWindowRequest(window: Int, request: WindowRequest)
         fun onWindowDrag(window: Int, edges: Int)
-        fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, hotX: Int, hotY: Int, scale: Int)
+        // A cursor image of width x height pixels shown at surfaceWidth x surfaceHeight logical, hotspot logical.
+        fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int)
         fun onPointerLock(window: Int, isLocked: Boolean)
     }
 
@@ -54,8 +55,8 @@ object NativeCompositor {
     fun onWindowDrag(window: Int, edges: Int) = onMain { onWindowDrag(window, edges) }
 
     @JvmStatic
-    fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, hotX: Int, hotY: Int, scale: Int) =
-        onMain { onCursor(window, pixels, width, height, hotX, hotY, scale) }
+    fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int) =
+        onMain { onCursor(window, pixels, width, height, surfaceWidth, surfaceHeight, hotX, hotY) }
 
     @JvmStatic
     fun onPointerLock(window: Int, isLocked: Boolean) = onMain { onPointerLock(window, isLocked) }

@@ -55,11 +55,14 @@ struct WindowFrame {
 };
 
 struct CursorImage {
-    int32_t width = 0;
+    int32_t width = 0;  // pixels of the buffer
     int32_t height = 0;
-    int32_t hotspotX = 0;  // pixels of the image
+    // The cursor surface's size in logical coordinates: the buffer over its scale, or the
+    // wp_viewport destination (GTK 4 draws fractional-scale cursors that way).
+    int32_t surfaceWidth = 0;
+    int32_t surfaceHeight = 0;
+    int32_t hotspotX = 0;  // logical, from the surface's top left
     int32_t hotspotY = 0;
-    int32_t scale = 1;
     std::vector<uint32_t> pixels;  // 0xAARRGGBB, not premultiplied
 };
 

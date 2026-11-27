@@ -104,7 +104,8 @@ public:
         }
         CursorImage shape = image.value_or(CursorImage{});
         env->CallStaticVoidMethod(gClass, gCallbacks.cursor, jint(window), pixels, jint(shape.width),
-                                  jint(shape.height), jint(shape.hotspotX), jint(shape.hotspotY), jint(shape.scale));
+                                  jint(shape.height), jint(shape.surfaceWidth), jint(shape.surfaceHeight),
+                                  jint(shape.hotspotX), jint(shape.hotspotY));
         clearException(env);
         if (pixels) env->DeleteLocalRef(pixels);
     }
@@ -302,7 +303,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.unmapped = env->GetStaticMethodID(gClass, "onWindowUnmapped", "(I)V");
     gCallbacks.request = env->GetStaticMethodID(gClass, "onWindowRequest", "(II)V");
     gCallbacks.drag = env->GetStaticMethodID(gClass, "onWindowDrag", "(II)V");
-    gCallbacks.cursor = env->GetStaticMethodID(gClass, "onCursor", "(I[IIIIII)V");
+    gCallbacks.cursor = env->GetStaticMethodID(gClass, "onCursor", "(I[IIIIIII)V");
     gCallbacks.lock = env->GetStaticMethodID(gClass, "onPointerLock", "(IZ)V");
     if (env->RegisterNatives(gClass, kMethods, jint(sizeof kMethods / sizeof kMethods[0])) != 0) return JNI_ERR;
     return JNI_VERSION_1_6;
