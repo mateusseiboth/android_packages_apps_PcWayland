@@ -7,6 +7,8 @@ minimize, maximize, close), or with no caption at all when the app draws its own
 libadwaita header bars). Nothing is composed into one big surface: each Wayland surface is its own
 `ASurfaceControl`, and client buffers go to SurfaceFlinger as they are (dmabufs without a copy).
 
+![Steam, an X11 app, running with the GPU through PcWayland.](docs/screenshots/01-steam-x11.png)
+
 Phase 2 of Linux apps. X11 apps run through xwayland-satellite, and the containers' sound plays on
 Android. Text input (IME), the clipboard, drag and drop and touch are phase 3 (see "Not done yet").
 
