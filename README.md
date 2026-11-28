@@ -310,6 +310,9 @@ Clean places to add them:
 - **Touch** (`wl_touch`), tablets, pointer gestures, `zwp_confined_pointer_v1` activation,
   `wp_cursor_shape_v1`, `linux-drm-syncobj-v1` (explicit sync), multi-plane
   (YUV) dmabufs, `wl_surface` buffer transforms other than normal.
+- **System tray**: Linux apps' tray icons (StatusNotifierItem over D-Bus, and the XEmbed tray for X11
+  apps through xwayland-satellite) do not show anywhere yet. They would go in the desktop status bar
+  next to the other status icons, with the app's menu on click.
 
 ## Limits
 
