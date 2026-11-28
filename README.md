@@ -329,6 +329,11 @@ Clean places to add them:
   SurfaceFlinger and HWC with imported buffers, pointer capture, the caption close flow, keyboard layouts,
   X11 apps through xwayland-satellite, the audio FIFO and its latency.
 
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Mateus Seiboth. Third-party code keeps its own
+license (see Credits).
+
 ## Credits
 
 Built on the work of these projects, with thanks:
