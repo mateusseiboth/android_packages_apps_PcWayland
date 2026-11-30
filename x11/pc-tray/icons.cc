@@ -1,5 +1,6 @@
 // The file of a named tray icon, from the app's own folder (IconThemePath) or the container's icon
 // themes, Flatpak's exported icons included. Lookups are cached: an app may announce a new icon often.
+#include <dirent.h>
 #include <sys/stat.h>
 
 #include <cstdlib>
@@ -15,6 +16,7 @@ namespace {
 const char* const kThemes[] = {"hicolor", "Adwaita", "breeze", "breeze-dark", "gnome", "Papirus"};
 const char* const kSizes[] = {"scalable", "48x48", "64x64", "32x32", "24x24", "22x22", "96x96", "128x128", "256x256", "16x16"};
 const char* const kContexts[] = {"status", "apps", "panel", "devices", "actions", "categories"};
+constexpr size_t kMaxPaths = 64;
 const char* const kExtensions[] = {".svg", ".png"};
 
 bool isFile(const std::string& path) {
@@ -71,17 +73,41 @@ std::string findFlat(const std::string& dir, const std::string& name) {
     return {};
 }
 
+// A path as the app gave it and, for one in the home, as each Flatpak app would mean it: an app with a
+// home of its own (--persist=., like Steam's) sees ~/.var/app/<id> as the home.
+std::vector<std::string> pathsOf(const std::string& path) {
+    std::vector<std::string> paths = {path};
+    std::string home = environmentOr("HOME", "/root") + "/";
+    if (path.rfind(home, 0) != 0) return paths;
+    std::string apps = home + ".var/app";
+    DIR* dir = opendir(apps.c_str());
+    if (!dir) return paths;
+    while (const dirent* entry = readdir(dir))
+        if (entry->d_name[0] != '.' && paths.size() < kMaxPaths)
+            paths.push_back(apps + "/" + entry->d_name + "/" + path.substr(home.size()));
+    closedir(dir);
+    return paths;
+}
+
+std::string findAbsolute(const std::string& path) {
+    if (path[0] != '/') return {};
+    for (const std::string& candidate : pathsOf(path))
+        if (isFile(candidate)) return candidate;
+    return {};
+}
+
 std::string findIconFile(const std::string& name, const std::string& themePath) {
-    if (name.find('/') != std::string::npos) return name[0] == '/' && isFile(name) ? name : std::string();
+    if (name.find('/') != std::string::npos) return findAbsolute(name);
     static std::map<std::string, std::string> cache;
     std::string cacheKey = themePath + '\n' + name;
     if (auto it = cache.find(cacheKey); it != cache.end()) return it->second;
 
     std::string found;
-    if (!themePath.empty()) {
-        found = findFlat(themePath, name);
-        if (found.empty()) found = findInThemeDir(themePath, name);
-    }
+    if (!themePath.empty())
+        for (const std::string& path : pathsOf(themePath)) {
+            if (found.empty()) found = findFlat(path, name);
+            if (found.empty()) found = findInThemeDir(path, name);
+        }
     for (const std::string& base : iconBases())
         if (found.empty()) found = findInThemeDir(base, name);
     if (found.empty()) found = findFlat("/usr/share/pixmaps", name);
