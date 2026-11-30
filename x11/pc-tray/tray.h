@@ -69,6 +69,7 @@ struct Item {
     Icon attentionPixmap;
     std::string menuPath;
     bool isMenu = false;
+    bool lacksActivate = false;  // libappindicator's items (Steam) have no Activate: a click opens the menu
     std::vector<MenuEntry> menu;
 
     bool hasProperties = false;
@@ -111,6 +112,7 @@ public:
     void scroll(Item& item, int32_t delta, bool isHorizontal);
     void menuOpened(Item& item);
     void menuClicked(Item& item, int32_t id);
+    void onActivateMissing(Item& item);
 
     sd_bus* bus() const { return bus_; }
 

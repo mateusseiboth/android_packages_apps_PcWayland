@@ -14,6 +14,9 @@ constexpr char kWatcherPath[] = "/StatusNotifierWatcher";
 // KDE's names, which every library uses; some also look for the freedesktop ones.
 constexpr const char* kWatcherInterfaces[] = {"org.kde.StatusNotifierWatcher", "org.freedesktop.StatusNotifierWatcher"};
 
+// Where libappindicator puts its items, which have no Activate.
+constexpr char kAppIndicatorPaths[] = "/org/ayatana/NotificationItem/";
+
 Tray* gTray = nullptr;
 
 int onRegisterItem(sd_bus_message* m, void*, sd_bus_error*) {
@@ -189,6 +192,15 @@ int onAboutToShowReply(sd_bus_message* m, void* userdata, sd_bus_error*) {
     return 0;
 }
 
+// An item without the method opens its menu from the next click on.
+int onActivateReply(sd_bus_message* m, void* userdata, sd_bus_error*) {
+    Item* item = gTray ? gTray->find(serialOf(userdata)) : nullptr;
+    bool isMissing = sd_bus_message_is_method_error(m, SD_BUS_ERROR_UNKNOWN_METHOD) ||
+                     sd_bus_message_is_method_error(m, SD_BUS_ERROR_NOT_SUPPORTED);
+    if (item && isMissing) gTray->onActivateMissing(*item);
+    return 0;
+}
+
 Tray::Tray(sd_bus* bus, Compositor& compositor) : bus_(bus), compositor_(compositor) { gTray = this; }
 
 Tray::~Tray() {
@@ -250,6 +262,7 @@ void Tray::registerItem(const std::string& sender, const std::string& service) {
     item->serial = ++lastSerial_;
     item->busName = busName;
     item->path = path;
+    item->lacksActivate = path.rfind(kAppIndicatorPaths, 0) == 0;
     void* userdata = userdataOf(item->serial);
     sd_bus_match_signal(bus_, &item->itemMatch, busName.c_str(), path.c_str(), nullptr, nullptr, onItemSignal, userdata);
     Item& added = *item;
@@ -333,7 +346,12 @@ void Tray::watchMenu(Item& item) {
 
 void Tray::activate(Item& item) {
     sd_bus_call_method_async(bus_, nullptr, item.busName.c_str(), item.path.c_str(), item.interface.c_str(), "Activate",
-                             nullptr, nullptr, "ii", 0, 0);
+                             onActivateReply, userdataOf(item.serial), "ii", 0, 0);
+}
+
+void Tray::onActivateMissing(Item& item) {
+    item.lacksActivate = true;
+    compositor_.show(item);
 }
 
 void Tray::secondaryActivate(Item& item) {

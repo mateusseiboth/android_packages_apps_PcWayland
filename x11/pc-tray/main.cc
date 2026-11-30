@@ -157,8 +157,8 @@ void Compositor::show(Item& item) {
         pc_tray_item_v1_set_icon(item.proxy, icon.format, fd, uint32_t(icon.bytes.size()), icon.width, icon.height);
         close(fd);
     }
-    // ItemIsMenu without a menu would open an empty one: the click goes to the app instead.
-    pc_tray_item_v1_set_item_is_menu(item.proxy, item.isMenu && !item.menu.empty());
+    // A menu item without a menu would open an empty one: the click goes to the app instead.
+    pc_tray_item_v1_set_item_is_menu(item.proxy, (item.isMenu || item.lacksActivate) && !item.menu.empty());
     pc_tray_item_v1_menu_clear(item.proxy);
     for (const MenuEntry& entry : item.menu)
         pc_tray_item_v1_menu_add(item.proxy, entry.id, entry.parent, entry.flags, entry.label.c_str());
