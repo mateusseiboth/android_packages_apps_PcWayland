@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="pc_tray_v1">
+  <copyright>
+    Copyright (C) 2026 The LineageOS Project
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+         http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+  </copyright>
+
+  <description summary="system tray icons of a container's apps">
+    PcWayland's own protocol. pc-tray, the StatusNotifierItem host that runs in every container
+    session, shows each tray icon of the container's apps through one pc_tray_item_v1, and the
+    compositor shows them in Android's status bar. Everything a client sends is untrusted: the
+    compositor caps lengths, sizes and counts, and drops what does not fit instead of failing the
+    client.
+  </description>
+
+  <interface name="pc_tray_manager_v1" version="1">
+    <description summary="creates tray items">
+      A global. Items of a client go away with the client.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">Items already created stay.</description>
+    </request>
+
+    <request name="get_item">
+      <description summary="create a tray item">
+        The item shows from its first commit on, and goes away when destroyed.
+      </description>
+      <arg name="id" type="new_id" interface="pc_tray_item_v1"/>
+    </request>
+  </interface>
+
+  <interface name="pc_tray_item_v1" version="1">
+    <description summary="one tray icon and its menu">
+      Every set_* and menu_* request is pending state, applied all at once by commit.
+    </description>
+
+    <enum name="status">
+      <entry name="passive" value="0" summary="nothing to tell: may be hidden"/>
+      <entry name="active" value="1" summary="shown"/>
+      <entry name="needs_attention" value="2" summary="shown, asks to be looked at"/>
+    </enum>
+
+    <enum name="icon_format">
+      <entry name="none" value="0" summary="no icon: the compositor shows the title's letter"/>
+      <entry name="png" value="1" summary="a PNG file"/>
+      <entry name="svg" value="2" summary="an SVG file"/>
+      <entry name="argb32" value="3" summary="width by height pixels, 32-bit ARGB in network byte order (StatusNotifierItem's IconPixmap)"/>
+    </enum>
+
+    <enum name="menu_flags" bitfield="true">
+      <entry name="disabled" value="1" summary="shown greyed, not clickable"/>
+      <entry name="separator" value="2" summary="a separator line, the label is ignored"/>
+      <entry name="checkbox" value="4" summary="has a check mark"/>
+      <entry name="radio" value="8" summary="has a radio mark"/>
+      <entry name="checked" value="16" summary="the mark is on"/>
+    </enum>
+
+    <enum name="orientation">
+      <entry name="vertical" value="0"/>
+      <entry name="horizontal" value="1"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="remove the item"/>
+    </request>
+
+    <request name="set_title">
+      <description summary="the app's name for the item">
+        Shown as the icon's description and tooltip when there is no tooltip. UTF-8.
+      </description>
+      <arg name="title" type="string"/>
+    </request>
+
+    <request name="set_tooltip">
+      <description summary="the text shown on hover; empty for none"/>
+      <arg name="text" type="string"/>
+    </request>
+
+    <request name="set_status">
+      <arg name="status" type="uint" enum="status"/>
+    </request>
+
+    <request name="set_icon">
+      <description summary="the icon">
+        The bytes are in fd, a sealed memfd (F_SEAL_SHRINK at least) of size bytes or more; the
+        compositor reads it during the request and closes it. width and height are the pixels of
+        argb32 and 0 for the other formats.
+      </description>
+      <arg name="format" type="uint" enum="icon_format"/>
+      <arg name="fd" type="fd"/>
+      <arg name="size" type="uint"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </request>
+
+    <request name="set_item_is_menu">
+      <description summary="a click opens the menu instead of activating the app"/>
+      <arg name="is_menu" type="uint"/>
+    </request>
+
+    <request name="menu_clear">
+      <description summary="start a new menu: the pending menu becomes empty"/>
+    </request>
+
+    <request name="menu_add">
+      <description summary="add an entry to the pending menu">
+        id is the client's (dbusmenu's item id), parent 0 for the top level. A parent comes before
+        its children. An entry with children opens a submenu.
+      </description>
+      <arg name="id" type="int"/>
+      <arg name="parent" type="int"/>
+      <arg name="flags" type="uint" enum="menu_flags"/>
+      <arg name="label" type="string"/>
+    </request>
+
+    <request name="commit">
+      <description summary="apply the pending state"/>
+    </request>
+
+    <event name="activate">
+      <description summary="the icon was clicked"/>
+    </event>
+
+    <event name="secondary_activate">
+      <description summary="the icon was middle-clicked"/>
+    </event>
+
+    <event name="context_menu">
+      <description summary="the icon was right-clicked and it has no menu: the app shows its own"/>
+    </event>
+
+    <event name="scroll">
+      <arg name="delta" type="int"/>
+      <arg name="orientation" type="uint" enum="orientation"/>
+    </event>
+
+    <event name="menu_opened">
+      <description summary="the menu is about to show: the app may update it (dbusmenu's AboutToShow)"/>
+    </event>
+
+    <event name="menu_clicked">
+      <arg name="id" type="int"/>
+    </event>
+  </interface>
+</protocol>

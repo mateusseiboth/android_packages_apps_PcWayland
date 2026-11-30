@@ -10,6 +10,7 @@
 
 #include "core/region.h"
 #include "core/scale.h"
+#include "core/tray_state.h"
 
 namespace pcwl {
 
@@ -81,6 +82,9 @@ public:
     virtual void present(const WindowFrame& frame) = 0;
     virtual void onCursor(WindowId window, const std::optional<CursorImage>& image) = 0;
     virtual void onPointerLock(WindowId window, bool isLocked) = 0;
+    // A tray icon of a container's app (pc_tray_item_v1) was committed, or went away.
+    virtual void onTrayItemChanged(TrayItemId, const TrayItemState&) {}
+    virtual void onTrayItemRemoved(TrayItemId) {}
 };
 
 }  // namespace pcwl

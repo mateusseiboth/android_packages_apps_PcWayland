@@ -11,6 +11,7 @@
 #include "wl/outputs.h"
 #include "wl/seat.h"
 #include "wl/surface.h"
+#include "wl/tray.h"
 #include "wl/xdg.h"
 
 namespace pcwl {
@@ -81,6 +82,7 @@ Server::Server(Scene& scene, ServerConfig config)
     seat_ = std::make_unique<Seat>(*this);
     dmabuf_ = std::make_unique<Dmabuf>(*this);
     activation_ = std::make_unique<Activation>(*this);
+    tray_ = std::make_unique<Tray>(*this);
     throttleTimer_ = wl_event_loop_add_timer(loop_, &Server::onThrottleTimer, this);
     wl_event_source_timer_update(throttleTimer_, kThrottleMs);
 }
@@ -89,6 +91,7 @@ Server::~Server() {
     wl_display_destroy_clients(display_);
     if (throttleTimer_) wl_event_source_remove(throttleTimer_);
     frames_.clear();
+    tray_.reset();
     activation_.reset();
     dmabuf_.reset();
     seat_.reset();
