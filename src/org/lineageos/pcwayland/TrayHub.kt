@@ -3,6 +3,7 @@ package org.lineageos.pcwayland
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.os.DeadObjectException
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
@@ -26,6 +27,12 @@ object TrayHub : NativeCompositor.TrayListener {
     private const val TAG = "PcWaylandTray"
     private const val ICON_PX = 48
     private const val MAX_DECODE_PX = 512
+
+    // One message carries every item: together they stay well under what a one-way binder call takes,
+    // whatever the containers send.
+    private const val MAX_SENT_ITEMS = 24
+    private const val MAX_SENT_MENU_ENTRIES = 400
+    private const val PUBLISH_DELAY_MS = 50L
 
     private val main = Handler(Looper.getMainLooper())
     private val decoder = Handler(HandlerThread("tray-icons").apply { start() }.looper)
@@ -73,17 +80,38 @@ object TrayHub : NativeCompositor.TrayListener {
         NativeCompositor.sendTrayAction(id, action, argument)
     }
 
+    private val publishNow = Runnable { clients.values.toList().forEach(::send) }
+
+    // An app may change its icon many times a second: the changes of a moment go out together.
     private fun publish() {
-        clients.values.toList().forEach(::send)
+        if (main.hasCallbacks(publishNow)) return
+        main.postDelayed(publishNow, PUBLISH_DELAY_MS)
     }
+
+    private fun itemsToSend(): ArrayList<Bundle> {
+        var entriesLeft = MAX_SENT_MENU_ENTRIES
+        return items.values.take(MAX_SENT_ITEMS).mapTo(ArrayList()) { item ->
+            val count = countEntries(item)
+            if (count > entriesLeft) return@mapTo Bundle(item).apply { remove(TrayContract.KEY_MENU) }
+            entriesLeft -= count
+            item
+        }
+    }
+
+    private fun countEntries(menu: Bundle): Int =
+        listOf(TrayContract.KEY_MENU, TrayContract.KEY_CHILDREN)
+            .flatMap { key -> menu.getParcelableArrayList(key, Bundle::class.java).orEmpty() }
+            .sumOf { entry -> 1 + countEntries(entry) }
 
     private fun send(client: Messenger) {
         val message = Message.obtain(null, TrayContract.MSG_ITEMS)
-        message.data = Bundle().apply { putParcelableArrayList(TrayContract.KEY_ITEMS, ArrayList(items.values)) }
+        message.data = Bundle().apply { putParcelableArrayList(TrayContract.KEY_ITEMS, itemsToSend()) }
         try {
             client.send(message)
-        } catch (e: RemoteException) {
+        } catch (e: DeadObjectException) {
             clients.remove(client.binder)
+        } catch (e: RemoteException) {
+            Log.w(TAG, "tray items not sent: ${e.javaClass.simpleName}")
         }
     }
 
