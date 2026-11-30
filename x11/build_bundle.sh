@@ -1,8 +1,8 @@
 #!/bin/bash
 # Builds the X11 bundle every container gets at /run/pc-x11: Xwayland (ours, with glamor, DRI3 and GLX, and
-# its own Mesa), xwayland-satellite, xkbcomp, the XKB data and dbus-daemon, with their libraries and their
-# own ld.so, so they run whatever the container's distro and libc. Built in a Fedora container (podman): nothing
-# is installed on the host.
+# its own Mesa), xwayland-satellite, xkbcomp, the XKB data, dbus-daemon and pc-tray (the system tray), with
+# their libraries and their own ld.so, so they run whatever the container's distro and libc. Built in a Fedora
+# container (podman): nothing is installed on the host.
 #   x11/build_bundle.sh [OUT]      default OUT: <tree>/out/pc-x11
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -12,7 +12,8 @@ IMAGE=registry.fedoraproject.org/fedora:43
 
 rm -rf "$OUT.tmp"
 mkdir -p "$OUT.tmp"
-podman run --rm --network=host -v "$HERE:/src:ro,Z" -v "$OUT.tmp:/out:Z" "$IMAGE" bash /src/build_in_container.sh
+podman run --rm --network=host -v "$HERE:/src:ro,Z" -v "$(dirname "$HERE")/protocol:/protocol:ro,Z" \
+	-v "$OUT.tmp:/out:Z" "$IMAGE" bash /src/build_in_container.sh
 rm -rf "$OUT"
 mv "$OUT.tmp" "$OUT"
 echo "x11 bundle: $OUT ($(du -sh "$OUT" | cut -f1))"

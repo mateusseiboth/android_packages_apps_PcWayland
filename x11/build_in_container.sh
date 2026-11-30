@@ -1,5 +1,6 @@
 #!/bin/bash
-# Runs inside the Fedora build container (build_bundle.sh). Writes the bundle to /out.
+# Runs inside the Fedora build container (build_bundle.sh), with x11 at /src and protocol at /protocol.
+# Writes the bundle to /out.
 set -euo pipefail
 ROOT=/run/pc-x11
 XWAYLAND_TAG=xwayland-24.1.15
@@ -11,6 +12,8 @@ dnf -y -q builddep xorg-x11-server-Xwayland >/dev/null
 dnf -y -q install xwayland-satellite xkbcomp xkeyboard-config dbus-daemon >/dev/null
 # Mesa for Xwayland's glamor (GPU drawing, DRI3, GLX): EGL through glvnd, GBM and every Gallium driver.
 dnf -y -q install mesa-dri-drivers mesa-libEGL mesa-libgbm libglvnd-egl >/dev/null
+# pc-tray (sd-bus and a Wayland client).
+dnf -y -q install gcc-c++ make pkgconf-pkg-config systemd-devel wayland-devel >/dev/null
 
 build_xwayland() {
 	git -c advice.detachedHead=false clone -q --depth 1 -b "$XWAYLAND_TAG" https://gitlab.freedesktop.org/xorg/xserver.git /build/xserver
@@ -42,6 +45,12 @@ int main(int argc, char **argv)
 }
 EOF
 	gcc -O2 -Wall -Werror -o "$OUT/bin/Xwayland" /build/launcher.c
+}
+
+# The tray of every container session. /src is read-only: it builds in /build.
+build_tray() {
+	make -C /src/pc-tray PROTOCOL_DIR=/protocol OUT=/build/pc-tray
+	install -D -m 755 /build/pc-tray/pc-tray "$OUT/bin/pc-tray"
 }
 
 # Mesa as Fedora ships it: glvnd's libEGL, Mesa's EGL vendor, GBM with its DRI backend, and the Gallium
@@ -90,6 +99,7 @@ point_at_the_bundle() {
 
 build_xwayland
 build_launcher
+build_tray
 copy_programs
 copy_mesa
 copy_libraries
