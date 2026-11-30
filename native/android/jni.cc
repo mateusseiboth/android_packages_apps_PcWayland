@@ -17,6 +17,7 @@
 #include "android/presenter.h"
 #include "core/keymap.h"
 #include "wl/seat.h"
+#include "wl/tray.h"
 
 namespace pcwl {
 namespace {
@@ -29,7 +30,7 @@ std::mutex gMutex;
 std::unique_ptr<Compositor> gCompositor;
 
 struct Callbacks {
-    jmethodID mapped, changed, unmapped, request, drag, cursor, lock;
+    jmethodID mapped, changed, unmapped, request, drag, cursor, lock, trayItem, trayRemoved;
 } gCallbacks;
 
 JNIEnv* envForThisThread() {
@@ -43,6 +44,12 @@ JNIEnv* envForThisThread() {
 jbyteArray bytesOf(JNIEnv* env, const std::string& text) {
     jbyteArray array = env->NewByteArray(jsize(text.size()));
     env->SetByteArrayRegion(array, 0, jsize(text.size()), reinterpret_cast<const jbyte*>(text.data()));
+    return array;
+}
+
+jintArray intsOf(JNIEnv* env, const std::vector<jint>& values) {
+    jintArray array = env->NewIntArray(jsize(values.size()));
+    env->SetIntArrayRegion(array, 0, jsize(values.size()), values.data());
     return array;
 }
 
@@ -113,6 +120,41 @@ public:
     void onPointerLock(WindowId window, bool isLocked) override {
         JNIEnv* env = envForThisThread();
         env->CallStaticVoidMethod(gClass, gCallbacks.lock, jint(window), jboolean(isLocked));
+        clearException(env);
+    }
+
+    // The menu goes as parallel arrays, the labels in one array, each ended by a 0 byte (clampTrayText
+    // leaves none inside a label).
+    void onTrayItemChanged(TrayItemId item, const TrayItemState& state) override {
+        JNIEnv* env = envForThisThread();
+        jbyteArray title = bytesOf(env, state.title);
+        jbyteArray tooltip = bytesOf(env, state.tooltip);
+        jbyteArray icon = bytesOf(env, std::string(state.icon.bytes.begin(), state.icon.bytes.end()));
+        std::vector<jint> ids, parents, flags;
+        std::string labels;
+        for (const TrayMenuEntry& entry : state.menu) {
+            ids.push_back(entry.id);
+            parents.push_back(entry.parent);
+            flags.push_back(jint(entry.flags));
+            labels += entry.label;
+            labels += '\0';
+        }
+        jintArray menuIds = intsOf(env, ids);
+        jintArray menuParents = intsOf(env, parents);
+        jintArray menuFlags = intsOf(env, flags);
+        jbyteArray menuLabels = bytesOf(env, labels);
+        env->CallStaticVoidMethod(gClass, gCallbacks.trayItem, jint(item), title, tooltip, jint(state.status),
+                                  jboolean(state.isMenu), jint(state.icon.format), jint(state.icon.width),
+                                  jint(state.icon.height), icon, menuIds, menuParents, menuFlags, menuLabels);
+        clearException(env);
+        for (jobject ref : {jobject(title), jobject(tooltip), jobject(icon), jobject(menuIds), jobject(menuParents),
+                            jobject(menuFlags), jobject(menuLabels)})
+            env->DeleteLocalRef(ref);
+    }
+
+    void onTrayItemRemoved(TrayItemId item) override {
+        JNIEnv* env = envForThisThread();
+        env->CallStaticVoidMethod(gClass, gCallbacks.trayRemoved, jint(item));
         clearException(env);
     }
 
@@ -267,6 +309,24 @@ void nativeSetDensity(JNIEnv*, jclass, jfloat density) {
     post([=](Server& server, Presenter&) { server.setDensity(density); });
 }
 
+// What Android did with a tray icon (NativeCompositor.TrayAction): the codes index this table.
+using TrayActionHandler = void (*)(Tray& tray, TrayItemId item, int32_t argument);
+const TrayActionHandler kTrayActions[] = {
+    [](Tray& t, TrayItemId item, int32_t) { t.activate(item); },
+    [](Tray& t, TrayItemId item, int32_t) { t.secondaryActivate(item); },
+    [](Tray& t, TrayItemId item, int32_t) { t.contextMenu(item); },
+    [](Tray& t, TrayItemId item, int32_t delta) { t.scroll(item, delta, 0); },
+    [](Tray& t, TrayItemId item, int32_t delta) { t.scroll(item, delta, 1); },
+    [](Tray& t, TrayItemId item, int32_t) { t.menuOpened(item); },
+    [](Tray& t, TrayItemId item, int32_t entry) { t.menuClicked(item, entry); },
+};
+
+void nativeTrayAction(JNIEnv*, jclass, jint item, jint action, jint argument) {
+    if (action < 0 || size_t(action) >= sizeof kTrayActions / sizeof kTrayActions[0]) return;
+    TrayActionHandler handler = kTrayActions[action];
+    post([=](Server& server, Presenter&) { handler(server.tray(), TrayItemId(item), argument); });
+}
+
 const JNINativeMethod kMethods[] = {
     {"nativeStart", "(Ljava/lang/String;IFIIILjava/lang/String;II)Ljava/lang/String;", reinterpret_cast<void*>(nativeStart)},
     {"nativeStop", "()V", reinterpret_cast<void*>(nativeStop)},
@@ -284,6 +344,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeKey", "(IIZJ)V", reinterpret_cast<void*>(nativeKey)},
     {"nativeSetKeymap", "([I)V", reinterpret_cast<void*>(nativeSetKeymap)},
     {"nativeSetDensity", "(F)V", reinterpret_cast<void*>(nativeSetDensity)},
+    {"nativeTrayAction", "(III)V", reinterpret_cast<void*>(nativeTrayAction)},
 };
 
 }  // namespace
@@ -305,6 +366,8 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.drag = env->GetStaticMethodID(gClass, "onWindowDrag", "(II)V");
     gCallbacks.cursor = env->GetStaticMethodID(gClass, "onCursor", "(I[IIIIIII)V");
     gCallbacks.lock = env->GetStaticMethodID(gClass, "onPointerLock", "(IZ)V");
+    gCallbacks.trayItem = env->GetStaticMethodID(gClass, "onTrayItem", "(I[B[BIZIII[B[I[I[I[B)V");
+    gCallbacks.trayRemoved = env->GetStaticMethodID(gClass, "onTrayItemRemoved", "(I)V");
     if (env->RegisterNatives(gClass, kMethods, jint(sizeof kMethods / sizeof kMethods[0])) != 0) return JNI_ERR;
     return JNI_VERSION_1_6;
 }

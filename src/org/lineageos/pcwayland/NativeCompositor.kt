@@ -3,6 +3,11 @@ package org.lineageos.pcwayland
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceControl
+import org.lineageos.pcwayland.core.TrayIcon
+import org.lineageos.pcwayland.core.TrayIconFormat
+import org.lineageos.pcwayland.core.TrayItem
+import org.lineageos.pcwayland.core.TrayMenuEntry
+import org.lineageos.pcwayland.core.TrayStatus
 import org.lineageos.pcwayland.core.WindowRequest
 
 /**
@@ -23,6 +28,21 @@ object NativeCompositor {
 
     @Volatile
     var listener: Listener? = null
+
+    /** The tray icons of the containers' apps (pc_tray_v1), on the main thread. */
+    interface TrayListener {
+        fun onTrayItem(item: TrayItem)
+        fun onTrayItemRemoved(id: Int)
+    }
+
+    @Volatile
+    var trayListener: TrayListener? = null
+
+    /** What the person did with a tray icon; the codes index the native side's kTrayActions. */
+    enum class TrayAction(val code: Int) {
+        Activate(0), SecondaryActivate(1), ContextMenu(2), ScrollVertical(3), ScrollHorizontal(4),
+        MenuOpened(5), MenuClicked(6),
+    }
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -61,6 +81,31 @@ object NativeCompositor {
     @JvmStatic
     fun onPointerLock(window: Int, isLocked: Boolean) = onMain { onPointerLock(window, isLocked) }
 
+    @JvmStatic
+    fun onTrayItem(
+        id: Int, title: ByteArray, tooltip: ByteArray, status: Int, isMenu: Boolean, iconFormat: Int,
+        iconWidth: Int, iconHeight: Int, icon: ByteArray, menuIds: IntArray, menuParents: IntArray,
+        menuFlags: IntArray, menuLabels: ByteArray,
+    ) {
+        val item = TrayItem(
+            id = id,
+            title = title.decodeToString(),
+            tooltip = tooltip.decodeToString(),
+            status = TrayStatus.of(status),
+            isMenu = isMenu,
+            icon = TrayIcon(TrayIconFormat.of(iconFormat), iconWidth, iconHeight, icon),
+            menu = TrayMenuEntry.treeOf(menuIds, menuParents, menuFlags, menuLabels),
+        )
+        main.post { trayListener?.onTrayItem(item) }
+    }
+
+    @JvmStatic
+    fun onTrayItemRemoved(id: Int) {
+        main.post { trayListener?.onTrayItemRemoved(id) }
+    }
+
+    fun sendTrayAction(id: Int, action: TrayAction, argument: Int = 0) = nativeTrayAction(id, action.code, argument)
+
     /** Null when serving, else why the socket could not be opened (for the log). */
     @JvmStatic
     external fun nativeStart(
@@ -83,4 +128,5 @@ object NativeCompositor {
     @JvmStatic external fun nativeKey(window: Int, code: Int, isPressed: Boolean, timeMs: Long)
     @JvmStatic external fun nativeSetKeymap(table: IntArray)
     @JvmStatic external fun nativeSetDensity(density: Float)
+    @JvmStatic external fun nativeTrayAction(item: Int, action: Int, argument: Int)
 }

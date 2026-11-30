@@ -160,6 +160,12 @@ void Presenter::onWindowDrag(WindowId window, uint32_t edges) { bridge_.onWindow
 
 void Presenter::onCursor(WindowId window, const std::optional<CursorImage>& image) { bridge_.onCursor(window, image); }
 
+void Presenter::onTrayItemChanged(TrayItemId item, const TrayItemState& state) {
+    bridge_.onTrayItemChanged(item, state);
+}
+
+void Presenter::onTrayItemRemoved(TrayItemId item) { bridge_.onTrayItemRemoved(item); }
+
 void Presenter::onPointerLock(WindowId window, bool isLocked) { bridge_.onPointerLock(window, isLocked); }
 
 Presenter::Node& Presenter::nodeFor(WindowLayers& window, const NodeState& state) {

@@ -17,6 +17,8 @@ public:
     virtual void onWindowDrag(WindowId window, uint32_t edges) = 0;
     virtual void onCursor(WindowId window, const std::optional<CursorImage>& image) = 0;
     virtual void onPointerLock(WindowId window, bool isLocked) = 0;
+    virtual void onTrayItemChanged(TrayItemId item, const TrayItemState& state) = 0;
+    virtual void onTrayItemRemoved(TrayItemId item) = 0;
     // The compositor thread is about to end (detach it from the VM).
     virtual void onThreadExit() {}
 };

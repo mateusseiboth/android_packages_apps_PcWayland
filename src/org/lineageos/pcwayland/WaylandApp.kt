@@ -15,6 +15,7 @@ class WaylandApp : Application() {
         windows = WindowHub(this)
         keyboards = KeyboardLayouts(this)
         NativeCompositor.listener = windows
+        NativeCompositor.trayListener = TrayHub
         if (CompositorService.isForThisUser()) startService(Intent(this, CompositorService::class.java))
     }
 

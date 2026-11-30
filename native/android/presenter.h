@@ -39,6 +39,8 @@ public:
     void present(const WindowFrame& frame) override;
     void onCursor(WindowId window, const std::optional<CursorImage>& image) override;
     void onPointerLock(WindowId window, bool isLocked) override;
+    void onTrayItemChanged(TrayItemId item, const TrayItemState& state) override;
+    void onTrayItemRemoved(TrayItemId item) override;
 
     // Runs `then` on the compositor thread once the sync_file `fence` signals (at once for -1).
     void afterFence(int fence, std::function<void()> then);
