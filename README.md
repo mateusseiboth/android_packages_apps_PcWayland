@@ -31,6 +31,9 @@ Android. Text input (IME), the clipboard, drag and drop and touch are phase 3 (s
   Wayland plugin is missing.
 - Installing or removing an app in a container (`dnf install vlc`, `apt remove ...`) adds or takes away
   its launcher entry within a few seconds.
+- Tray icons of the apps (Steam, for one) show in Android's status bar, or at the taskbar's end in the
+  single bar layout: a click activates the app or opens its menu, a right click opens the menu, the
+  wheel goes to the app (see "System tray").
 - Sound: what the apps play comes out of Android's media volume (see "Audio").
 - The keyboard layout is the one picked for the physical keyboard in Android's settings (dead keys and
   AltGr included); changing it there changes it for the Linux apps.
@@ -215,6 +218,30 @@ writer is never far ahead, and hands whole frames to `AudioPlayer`: an `AudioTra
 larger). A gap of 200 ms pauses the track (a silent source makes no underruns), 5 s of quiet release
 it, and new data starts it again (`core/AudioOut.kt`: format, frame cutting, idle policy).
 
+### System tray
+
+```
+ container: app ──D-Bus──► pc-tray ──pc_tray_v1──► compositor ──JNI──► TrayHub ──Messenger──► SystemUI
+            StatusNotifierItem, dbusmenu           native/wl/tray.cc   TrayService            desktop/tray
+```
+
+- **pc-tray** (`x11/pc-tray`, in the X11 bundle; pc-containerd starts it with the session) is the
+  session bus's `org.kde.StatusNotifierWatcher` and its host. It reads each app's StatusNotifierItem and
+  its `com.canonical.dbusmenu` menu, finds the icon (the app's own folder, the icon themes, Flatpak's
+  exports, a Flatpak app's own home as in Steam, or the pixels the app sends) and hands it all to the
+  compositor. Every call to an app is asynchronous; it connects again when the compositor restarts.
+- **`pc_tray_v1`** (`protocol/pc-tray-v1.xml`, ours): an item per icon, applied on commit, the icon in a
+  sealed memfd; clicks, the wheel and the menu's events come back. The compositor caps text, menu
+  entries and depth, icon bytes and pixels, and items per client (`native/core/tray_state.h`).
+- **`TrayHub`** decodes the icons off the main thread into bitmaps of at most 48 pixels and
+  **`TrayService`** gives the items to SystemUI, which binds it in the person's user and holds the
+  signature permission `org.lineageos.pcwayland.permission.TRAY`. Both sides talk by Messenger with the
+  values of `TrayContract` (SystemUI's copy is `LinuxTrayContract`: change both together). At most 24
+  items and 400 menu entries travel in a message, sent at most every 50 ms.
+- **SystemUI** (`frameworks/base`, `com.android.systemui.desktop.tray`) limits everything again and shows
+  the icons left of the status icons. Up to five show; passive ones and the rest are behind an arrow. An
+  item that is only a menu, as libappindicator's (no `Activate`), opens its menu on a click.
+
 ### Processes and the socket
 
 The app runs as `android.uid.system` (pc-containerd only answers root and the system uid of each user),
@@ -245,9 +272,10 @@ and tries again every 5 s.
 | zwp_relative_pointer_manager_v1 | 1 |
 | zwp_pointer_constraints_v1 (locked; confined is accepted, never active) | 1 |
 | xdg_activation_v1 (raises the window's task) | 1 |
+| pc_tray_manager_v1 (ours, for pc-tray) | 1 |
 
-The XML files are in `protocol/` (wayland-protocols 1.50, see `protocol/SOURCE`); the core protocol
-comes from `external/wayland`.
+The XML files are in `protocol/` (wayland-protocols 1.50, see `protocol/SOURCE`; `pc-tray-v1.xml` is
+ours); the core protocol comes from `external/wayland`.
 
 ## Code
 
@@ -257,7 +285,8 @@ comes from `external/wayland`.
 | `native/wl` | The Wayland server: surfaces and subsurfaces, xdg-shell, decorations, seat, outputs and friends, linux-dmabuf; `Scene` is what it asks of Android |
 | `native/android` | The `Scene` on Android (`Presenter`), buffer import, EGL formats, the compositor thread, JNI |
 | `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines, shortcut plan, app watch, key layouts, pointer mapping, launch bounds, window drags, SVG icons, audio format and idle policy |
-| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `SelfDecoratedWindowActivity`, `TaskBounds`, `TaskDrag`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService`, `AudioOut`, `AudioPlayer` |
+| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `SelfDecoratedWindowActivity`, `TaskBounds`, `TaskDrag`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService`, `AudioOut`, `AudioPlayer`, `TrayHub`, `TrayService` |
+| `x11/` | The X11 bundle every container gets (`build_bundle.sh`) and `pc-tray`, the tray of the container's session |
 
 ## Tests
 
@@ -313,9 +342,8 @@ Clean places to add them:
 - **Sound from Steam games**: a game installed through Steam played no sound on a PC. Steam's runtime
   (pressure-vessel, Proton) may not reach the containers' default sink that feeds the audio FIFO;
   to check what it opens and route it there.
-- **System tray**: Linux apps' tray icons (StatusNotifierItem over D-Bus, and the XEmbed tray for X11
-  apps through xwayland-satellite) do not show anywhere yet. They would go in the desktop status bar
-  next to the other status icons, with the app's menu on click.
+- **XEmbed tray**: the icons of old X11 apps that only know the X11 system tray do not show;
+  xwayland-satellite has no tray.
 
 ## Limits
 
@@ -335,7 +363,9 @@ Clean places to add them:
   writes instead of mixing; the stream format is fixed (S16LE, 48 kHz, stereo).
 - Needs a device to validate: dmabuf import through minigbm on real GPUs (AMD, Intel, virtio-gpu),
   SurfaceFlinger and HWC with imported buffers, pointer capture, the caption close flow, keyboard layouts,
-  X11 apps through xwayland-satellite, the audio FIFO and its latency.
+  X11 apps through xwayland-satellite, the audio FIFO and its latency, the system tray.
+- Tray icons keep the app's own colors, so one made for a light panel may be hard to see on a dark bar.
+  Menu icons and keyboard shortcuts are not shown.
 
 ## License
 
@@ -355,6 +385,9 @@ Built on the work of these projects, with thanks:
   protocols it uses).
 - [Xwayland](https://gitlab.freedesktop.org/xorg/xserver) of the X.Org server, MIT/X11 license: the X
   server xwayland-satellite runs in the containers.
+- [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) (KDE,
+  freedesktop.org) and Canonical's dbusmenu, the D-Bus interfaces pc-tray speaks (no code taken), and
+  [systemd](https://systemd.io)'s sd-bus, LGPL 2.1 or later, the library it uses.
 - [PipeWire](https://pipewire.org), MIT license: the audio inside the containers that writes the
   audio-out FIFO.
 - [minigbm](https://chromium.googlesource.com/chromiumos/platform/minigbm/) (ChromiumOS), the gralloc
