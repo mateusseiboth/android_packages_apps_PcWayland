@@ -6,6 +6,8 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.OutcomeReceiver
 import android.view.KeyEvent
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import org.lineageos.pcwayland.core.Bounds
 import org.lineageos.pcwayland.core.KeymapTable
 import org.lineageos.pcwayland.core.WindowPlacement
@@ -127,11 +129,20 @@ open class WindowActivity : Activity() {
 
     private fun setFullscreen(isOn: Boolean) {
         isFullscreenRequested = isOn
+        setSystemBarsHidden(isOn)
         val mode = if (isOn) FULLSCREEN_MODE_REQUEST_ENTER else FULLSCREEN_MODE_REQUEST_EXIT
         requestFullscreenMode(mode, object : OutcomeReceiver<Void, Throwable> {
             override fun onResult(result: Void?) = sendStates()
             override fun onError(error: Throwable) = sendStates()
         })
+    }
+
+    // A game in full screen hides the status bar and the taskbar, like an Android app that goes immersive;
+    // a swipe from the edge brings them back for a moment. (`window` here is the Wayland window.)
+    private fun setSystemBarsHidden(isHidden: Boolean) {
+        val bars = getWindow().insetsController ?: return
+        bars.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (isHidden) bars.hide(WindowInsets.Type.systemBars()) else bars.show(WindowInsets.Type.systemBars())
     }
 
     private fun sendStates() {
