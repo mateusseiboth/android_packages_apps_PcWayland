@@ -223,6 +223,8 @@ it, and new data starts it again (`core/AudioOut.kt`: format, frame cutting, idl
 ```
  container: app ──D-Bus──► pc-tray ──pc_tray_v1──► compositor ──JNI──► TrayHub ──Messenger──► SystemUI
             StatusNotifierItem, dbusmenu           native/wl/tray.cc   TrayService            desktop/tray
+            app ──X11──► pc-tray-x11 ──pc_tray_v1──► (the same)
+            XEMBED
 ```
 
 - **pc-tray** (`x11/pc-tray`, in the X11 bundle; pc-containerd starts it with the session) is the
@@ -230,6 +232,15 @@ it, and new data starts it again (`core/AudioOut.kt`: format, frame cutting, idl
   its `com.canonical.dbusmenu` menu, finds the icon (the app's own folder, the icon themes, Flatpak's
   exports, a Flatpak app's own home as in Steam, or the pixels the app sends) and hands it all to the
   compositor. Every call to an app is asynchronous; it connects again when the compositor restarts.
+- **pc-tray-x11** (`x11/pc-tray-x11`, another piece of the session) is the same for old X11 apps that only
+  know the freedesktop System Tray (XEMBED): it owns `_NET_SYSTEM_TRAY_S0` on the container's X server.
+  Each icon window (24 at most, up to 128 pixels) is embedded in a container window redirected with
+  Composite, and its picture is read when Damage tells it changed, five times a second at most. The
+  containers live in one host window that nothing is ever drawn in: xwayland-satellite gives it a surface,
+  but without a buffer the compositor announces no window. Clicks and the wheel are sent to the innermost
+  window that takes core button events or, for an app on XInput 2 (GTK 3), made with XTEST over the icon.
+  It connects only while an X server runs, and again when one comes back. If it goes away the icons return
+  to the root unmapped.
 - **`pc_tray_v1`** (`protocol/pc-tray-v1.xml`, ours): an item per icon, applied on commit, the icon in a
   sealed memfd; clicks, the wheel and the menu's events come back. The compositor caps text, menu
   entries and depth, icon bytes and pixels, and items per client (`native/core/tray_state.h`).
@@ -286,7 +297,7 @@ ours); the core protocol comes from `external/wayland`.
 | `native/android` | The `Scene` on Android (`Presenter`), buffer import, EGL formats, the compositor thread, JNI |
 | `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines, shortcut plan, app watch, key layouts, pointer mapping, launch bounds, window drags, SVG icons, audio format and idle policy |
 | `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `SelfDecoratedWindowActivity`, `TaskBounds`, `TaskDrag`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService`, `AudioOut`, `AudioPlayer`, `TrayHub`, `TrayService` |
-| `x11/` | The X11 bundle every container gets (`build_bundle.sh`) and `pc-tray`, the tray of the container's session |
+| `x11/` | The X11 bundle every container gets (`build_bundle.sh`) with `pc-tray` and `pc-tray-x11`, the tray of the container's session |
 
 ## Tests
 
@@ -342,8 +353,6 @@ Clean places to add them:
 - **Sound from Steam games**: a game installed through Steam played no sound on a PC. Steam's runtime
   (pressure-vessel, Proton) may not reach the containers' default sink that feeds the audio FIFO;
   to check what it opens and route it there.
-- **XEmbed tray**: the icons of old X11 apps that only know the X11 system tray do not show;
-  xwayland-satellite has no tray.
 
 ## Limits
 
@@ -366,6 +375,8 @@ Clean places to add them:
   X11 apps through xwayland-satellite, the audio FIFO and its latency, the system tray.
 - Tray icons keep the app's own colors, so one made for a light panel may be hard to see on a dark bar.
   Menu icons and keyboard shortcuts are not shown.
+- The menu of an XEmbed icon is the app's own X11 window: it opens over the app's window or the X11 window
+  last used, or as a window of its own, not next to the icon. Balloon messages of XEmbed icons are not shown.
 
 ## License
 
@@ -388,6 +399,9 @@ Built on the work of these projects, with thanks:
 - [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) (KDE,
   freedesktop.org) and Canonical's dbusmenu, the D-Bus interfaces pc-tray speaks (no code taken), and
   [systemd](https://systemd.io)'s sd-bus, LGPL 2.1 or later, the library it uses.
+- freedesktop.org's [System Tray](https://specifications.freedesktop.org/systemtray-spec/) and
+  [XEMBED](https://specifications.freedesktop.org/xembed-spec/) specifications, which pc-tray-x11 implements
+  (no code taken), and [XCB](https://xcb.freedesktop.org/), MIT/X11 license, the library it uses.
 - [PipeWire](https://pipewire.org), MIT license: the audio inside the containers that writes the
   audio-out FIFO.
 - [minigbm](https://chromium.googlesource.com/chromiumos/platform/minigbm/) (ChromiumOS), the gralloc
