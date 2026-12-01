@@ -281,7 +281,7 @@ void Tray::onNameGone(const std::string& name) {
 void Tray::remove(uint64_t serial) {
     Item* item = find(serial);
     if (!item) return;
-    compositor_.hide(*item);
+    compositor_.hide(serial);
     std::string key = item->key();
     sd_bus_slot_unref(item->itemMatch);
     sd_bus_slot_unref(item->menuMatch);
@@ -328,7 +328,7 @@ void Tray::onProperties(Item& item, sd_bus_message* reply) {
     sd_bus_message_exit_container(reply);
     item.hasProperties = true;
     if (item.menuPath != oldMenu || !item.menuMatch) watchMenu(item);
-    compositor_.show(item);
+    show(item);
     if (item.isDirty) fetch(item);
 }
 
@@ -344,28 +344,53 @@ void Tray::watchMenu(Item& item) {
     fetchMenu(item);
 }
 
-void Tray::activate(Item& item) {
-    sd_bus_call_method_async(bus_, nullptr, item.busName.c_str(), item.path.c_str(), item.interface.c_str(), "Activate",
-                             onActivateReply, userdataOf(item.serial), "ii", 0, 0);
+void Tray::showAll() {
+    for (const auto& [serial, item] : items_) show(*item);
+}
+
+void Tray::show(const Item& item) {
+    if (!item.hasProperties) return;
+    ShownItem shown;
+    shown.title = item.title.empty() ? item.id : item.title;
+    shown.tooltip = item.tooltip;
+    shown.status = item.status;
+    shown.icon = resolveIcon(item);
+    // A menu item without a menu would open an empty one: the click goes to the app instead.
+    shown.isMenu = (item.isMenu || item.lacksActivate) && !item.menu.empty();
+    shown.menu = item.menu;
+    compositor_.show(item.serial, shown);
+}
+
+void Tray::onActivate(uint64_t serial) {
+    const Item* item = find(serial);
+    if (!item) return;
+    sd_bus_call_method_async(bus_, nullptr, item->busName.c_str(), item->path.c_str(), item->interface.c_str(),
+                             "Activate", onActivateReply, userdataOf(serial), "ii", 0, 0);
 }
 
 void Tray::onActivateMissing(Item& item) {
     item.lacksActivate = true;
-    compositor_.show(item);
+    show(item);
 }
 
-void Tray::secondaryActivate(Item& item) {
-    sd_bus_call_method_async(bus_, nullptr, item.busName.c_str(), item.path.c_str(), item.interface.c_str(),
+void Tray::onSecondaryActivate(uint64_t serial) {
+    const Item* item = find(serial);
+    if (!item) return;
+    sd_bus_call_method_async(bus_, nullptr, item->busName.c_str(), item->path.c_str(), item->interface.c_str(),
                              "SecondaryActivate", nullptr, nullptr, "ii", 0, 0);
 }
 
-void Tray::contextMenu(Item& item) {
-    sd_bus_call_method_async(bus_, nullptr, item.busName.c_str(), item.path.c_str(), item.interface.c_str(),
+void Tray::onContextMenu(uint64_t serial) {
+    const Item* item = find(serial);
+    if (!item) return;
+    sd_bus_call_method_async(bus_, nullptr, item->busName.c_str(), item->path.c_str(), item->interface.c_str(),
                              "ContextMenu", nullptr, nullptr, "ii", 0, 0);
 }
 
-void Tray::scroll(Item& item, int32_t delta, bool isHorizontal) {
-    sd_bus_call_method_async(bus_, nullptr, item.busName.c_str(), item.path.c_str(), item.interface.c_str(), "Scroll",
+void Tray::onScroll(uint64_t serial, int32_t delta, bool isHorizontal) {
+    const Item* item = find(serial);
+    if (!item) return;
+    sd_bus_call_method_async(bus_, nullptr, item->busName.c_str(), item->path.c_str(), item->interface.c_str(), "Scroll",
                              nullptr, nullptr, "is", delta, isHorizontal ? "horizontal" : "vertical");
 }
 

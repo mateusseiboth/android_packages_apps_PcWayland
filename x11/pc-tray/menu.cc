@@ -119,21 +119,23 @@ void Tray::onLayout(Item& item, sd_bus_message* reply) {
         std::vector<MenuEntry> entries;
         if (sd_bus_message_read(reply, "u", &revision) >= 0 && readNode(reply, entries, 0, 0, true) >= 0) {
             item.menu = std::move(entries);
-            compositor_.show(item);
+            show(item);
         }
     }
     if (item.isMenuDirty) fetchMenu(item);
 }
 
-void Tray::menuOpened(Item& item) {
-    if (item.menuPath.empty() || item.menuPath == "/") return;
-    sd_bus_call_method_async(bus_, nullptr, item.busName.c_str(), item.menuPath.c_str(), kMenuInterface, "AboutToShow",
-                             onAboutToShowReply, userdataOf(item.serial), "i", 0);
+void Tray::onMenuOpened(uint64_t serial) {
+    const Item* item = find(serial);
+    if (!item || item->menuPath.empty() || item->menuPath == "/") return;
+    sd_bus_call_method_async(bus_, nullptr, item->busName.c_str(), item->menuPath.c_str(), kMenuInterface, "AboutToShow",
+                             onAboutToShowReply, userdataOf(serial), "i", 0);
 }
 
-void Tray::menuClicked(Item& item, int32_t id) {
-    if (item.menuPath.empty() || item.menuPath == "/") return;
-    sd_bus_call_method_async(bus_, nullptr, item.busName.c_str(), item.menuPath.c_str(), kMenuInterface, "Event",
+void Tray::onMenuClicked(uint64_t serial, int32_t id) {
+    const Item* item = find(serial);
+    if (!item || item->menuPath.empty() || item->menuPath == "/") return;
+    sd_bus_call_method_async(bus_, nullptr, item->busName.c_str(), item->menuPath.c_str(), kMenuInterface, "Event",
                              nullptr, nullptr, "isvu", id, "clicked", "i", 0, uint32_t(std::time(nullptr)));
 }
 

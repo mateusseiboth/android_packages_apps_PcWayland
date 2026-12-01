@@ -13,18 +13,4 @@ SOURCES := $(wildcard *.cc)
 $(OUT)/pc-tray: $(SOURCES) $(wildcard *.h) $(OUT)/pc-tray-v1-client-protocol.h $(OUT)/pc-tray-v1-protocol.o
 	$(CXX) $(CXXFLAGS) -o $@ $(SOURCES) $(OUT)/pc-tray-v1-protocol.o $(LIBS)
 
-$(OUT)/pc-tray-v1-client-protocol.h: $(PROTOCOL_DIR)/pc-tray-v1.xml
-	@mkdir -p $(OUT)
-	wayland-scanner client-header $< $@
-
-$(OUT)/pc-tray-v1-protocol.c: $(PROTOCOL_DIR)/pc-tray-v1.xml
-	@mkdir -p $(OUT)
-	wayland-scanner private-code $< $@
-
-$(OUT)/pc-tray-v1-protocol.o: $(OUT)/pc-tray-v1-protocol.c
-	$(CC) -c -O2 -o $@ $<
-
-clean:
-	rm -rf $(OUT)
-
-.PHONY: clean
+include protocol.mk
