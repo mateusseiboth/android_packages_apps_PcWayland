@@ -24,7 +24,6 @@ constexpr const char* kOutputDescription = "Android display";
 constexpr uint32_t kPresentationVersion = 1;
 constexpr uint32_t kViewporterVersion = 1;
 constexpr uint32_t kFractionalVersion = 1;
-constexpr uint32_t kDataDeviceVersion = 3;
 
 Outputs& outputsOf(wl_resource* r) { return *static_cast<Outputs*>(wl_resource_get_user_data(r)); }
 
@@ -185,45 +184,6 @@ void bindFractional(wl_client* client, void* data, uint32_t version, uint32_t id
     if (resource) wl_resource_set_implementation(resource, &kFractionalManagerImpl, data, nullptr);
 }
 
-// ---- wl_data_device_manager (stub until clipboard and drag and drop) ----
-
-void sourceOffer(wl_client*, wl_resource*, const char*) {}
-void sourceSetActions(wl_client*, wl_resource*, uint32_t) {}
-
-const struct wl_data_source_interface kDataSourceImpl = {sourceOffer, destroyRequest, sourceSetActions};
-
-// The selection and drags go nowhere yet: the source learns it is no longer used.
-void cancelSource(wl_resource* source) {
-    if (source) wl_data_source_send_cancelled(source);
-}
-
-void deviceStartDrag(wl_client*, wl_resource*, wl_resource* source, wl_resource*, wl_resource*, uint32_t) {
-    cancelSource(source);
-}
-void deviceSetSelection(wl_client*, wl_resource*, wl_resource* source, uint32_t) { cancelSource(source); }
-
-const struct wl_data_device_interface kDataDeviceImpl = {deviceStartDrag, deviceSetSelection, destroyRequest};
-
-void managerCreateSource(wl_client* client, wl_resource* r, uint32_t id) {
-    wl_resource* resource =
-        createResource(client, &wl_data_source_interface, uint32_t(wl_resource_get_version(r)), id);
-    if (resource) wl_resource_set_implementation(resource, &kDataSourceImpl, nullptr, nullptr);
-}
-
-void managerGetDevice(wl_client* client, wl_resource* r, uint32_t id, wl_resource*) {
-    wl_resource* resource =
-        createResource(client, &wl_data_device_interface, uint32_t(wl_resource_get_version(r)), id);
-    if (resource) wl_resource_set_implementation(resource, &kDataDeviceImpl, nullptr, nullptr);
-}
-
-const struct wl_data_device_manager_interface kDataDeviceManagerImpl = {managerCreateSource,
-                                                                        managerGetDevice};
-
-void bindDataDeviceManager(wl_client* client, void* data, uint32_t version, uint32_t id) {
-    wl_resource* resource = createResource(client, &wl_data_device_manager_interface, version, id);
-    if (resource) wl_resource_set_implementation(resource, &kDataDeviceManagerImpl, data, nullptr);
-}
-
 }  // namespace
 
 Outputs::Outputs(Server& server) : server_(server) {
@@ -233,7 +193,6 @@ Outputs::Outputs(Server& server) : server_(server) {
     wl_global_create(d, &wp_presentation_interface, kPresentationVersion, this, bindPresentation);
     wl_global_create(d, &wp_viewporter_interface, kViewporterVersion, this, bindViewporter);
     wl_global_create(d, &wp_fractional_scale_manager_v1_interface, kFractionalVersion, this, bindFractional);
-    wl_global_create(d, &wl_data_device_manager_interface, kDataDeviceVersion, this, bindDataDeviceManager);
 }
 
 Outputs::~Outputs() = default;

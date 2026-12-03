@@ -25,6 +25,7 @@ class Outputs;
 class Dmabuf;
 class Activation;
 class Tray;
+class Selection;
 
 struct ServerConfig {
     double density = 1.0;
@@ -52,6 +53,7 @@ public:
     Seat& seat() const { return *seat_; }
     Outputs& outputs() const { return *outputs_; }
     Tray& tray() const { return *tray_; }
+    Selection& selection() const { return *selection_; }
 
     int addSocketFd(int listeningFd);
     void dispatch(int timeoutMs);
@@ -110,6 +112,7 @@ private:
     std::unique_ptr<Dmabuf> dmabuf_;
     std::unique_ptr<Activation> activation_;
     std::unique_ptr<Tray> tray_;
+    std::unique_ptr<Selection> selection_;
     std::map<WindowId, Window*> windows_;
     std::vector<WindowId> presentQueue_;
     std::map<uint64_t, std::unique_ptr<PendingFrame>> frames_;

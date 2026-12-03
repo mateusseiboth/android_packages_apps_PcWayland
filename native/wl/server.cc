@@ -10,6 +10,7 @@
 #include "wl/dmabuf.h"
 #include "wl/outputs.h"
 #include "wl/seat.h"
+#include "wl/selection.h"
 #include "wl/surface.h"
 #include "wl/tray.h"
 #include "wl/xdg.h"
@@ -83,6 +84,7 @@ Server::Server(Scene& scene, ServerConfig config)
     dmabuf_ = std::make_unique<Dmabuf>(*this);
     activation_ = std::make_unique<Activation>(*this);
     tray_ = std::make_unique<Tray>(*this);
+    selection_ = std::make_unique<Selection>(*this);
     throttleTimer_ = wl_event_loop_add_timer(loop_, &Server::onThrottleTimer, this);
     wl_event_source_timer_update(throttleTimer_, kThrottleMs);
 }
@@ -91,6 +93,7 @@ Server::~Server() {
     wl_display_destroy_clients(display_);
     if (throttleTimer_) wl_event_source_remove(throttleTimer_);
     frames_.clear();
+    selection_.reset();
     tray_.reset();
     activation_.reset();
     dmabuf_.reset();

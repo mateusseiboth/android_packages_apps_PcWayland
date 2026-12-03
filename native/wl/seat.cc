@@ -12,6 +12,7 @@
 #include "core/cursor.h"
 #include "pointer-constraints-unstable-v1-server-protocol.h"
 #include "relative-pointer-unstable-v1-server-protocol.h"
+#include "wl/selection.h"
 #include "wl/server.h"
 #include "wl/surface.h"
 #include "wl/xdg.h"
@@ -562,7 +563,7 @@ void Seat::setKeyboardSurface(Surface* surface) {
         });
     }
     keyboardFocus_ = surface;
-    if (!keyboardFocus_) return;
+    if (!keyboardFocus_) return server_.selection().onKeyboardFocus(nullptr);
     wl_array keys;
     wl_array_init(&keys);
     for (uint32_t key : pressedKeys_) appendKey(&keys, key);
@@ -572,6 +573,8 @@ void Seat::setKeyboardSurface(Surface* surface) {
     });
     wl_array_release(&keys);
     sendModifiers(keyboardFocus_->client());
+    // After wl_keyboard.enter, as the protocol wants.
+    server_.selection().onKeyboardFocus(keyboardFocus_->client());
 }
 
 void Seat::addPopupGrab(XdgPopup& popup) {
@@ -592,7 +595,10 @@ void Seat::onSurfaceGone(Surface& surface) {
         pointerWindow_ = 0;
         updateConstraint();
     }
-    if (keyboardFocus_ && surface.isAncestorOf(keyboardFocus_)) keyboardFocus_ = nullptr;
+    if (keyboardFocus_ && surface.isAncestorOf(keyboardFocus_)) {
+        keyboardFocus_ = nullptr;
+        server_.selection().onKeyboardFocus(nullptr);
+    }
 }
 
 void Seat::onCursorCommitted(CursorRole& cursor) {

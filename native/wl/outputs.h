@@ -1,7 +1,6 @@
 // The output (Android's display) and the protocols tied to how surfaces reach it: wl_output 4,
 // zxdg_output_manager_v1 3 (the display in logical coordinates; Xwayland reads it through
-// xwayland-satellite), wp_presentation 1, wp_viewporter 1, wp_fractional_scale_manager_v1 1. Also the
-// wl_data_device_manager 3 stub: clients find it, clipboard and drag and drop come in phase 3.
+// xwayland-satellite), wp_presentation 1, wp_viewporter 1, wp_fractional_scale_manager_v1 1.
 #pragma once
 
 #include <wayland-server-core.h>

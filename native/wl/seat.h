@@ -1,7 +1,7 @@
 // wl_seat 9 with a pointer and a keyboard, fed by the Activity's MotionEvents and KeyEvents.
 // Also zwp_relative_pointer_manager_v1 1 and zwp_pointer_constraints_v1 1 (locked pointers become
 // Android pointer capture), cursor surfaces (wl_pointer.set_cursor to PointerIcon) and xdg_popup grabs.
-// Touch, tablets, text input and the clipboard are not here (phase 3).
+// Touch, tablets and text input are not here (phase 3); the clipboard is wl/selection.cc.
 #pragma once
 
 #include <wayland-server-core.h>

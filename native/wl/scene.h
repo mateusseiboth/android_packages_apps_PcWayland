@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "core/clipboard.h"
 #include "core/region.h"
 #include "core/scale.h"
 #include "core/tray_state.h"
@@ -85,6 +86,8 @@ public:
     // A tray icon of a container's app (pc_tray_item_v1) was committed, or went away.
     virtual void onTrayItemChanged(TrayItemId, const TrayItemState&) {}
     virtual void onTrayItemRemoved(TrayItemId) {}
+    // A Linux app copied something: Android's clipboard should hold it.
+    virtual void onClipboard(ClipKind, const std::vector<uint8_t>&) {}
 };
 
 }  // namespace pcwl
