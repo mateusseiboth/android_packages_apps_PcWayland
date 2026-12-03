@@ -12,6 +12,11 @@
          limit for background apps. -->
     <uses-permission android:name="android.permission.UNLIMITED_SHORTCUTS_API_CALLS" />
 
+    <!-- The clipboard is shared with the Linux apps: Android's clip is read while an Android app has the
+         focus, and the "pasted from clipboard" toast is not shown for it. -->
+    <uses-permission android:name="android.permission.READ_CLIPBOARD_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.SUPPRESS_CLIPBOARD_ACCESS_NOTIFICATION" />
+
     <!-- SystemUI shows the containers' tray icons through TrayService. -->
     <permission
         android:name="org.lineageos.pcwayland.permission.TRAY"
@@ -121,6 +126,13 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- A picture copied in a Linux app, handed to Android's clipboard as a content URI. -->
+        <provider
+            android:name=".ClipProvider"
+            android:authorities="org.lineageos.pcwayland.clip"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <service
             android:name=".CompositorService"

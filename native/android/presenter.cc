@@ -166,6 +166,8 @@ void Presenter::onTrayItemChanged(TrayItemId item, const TrayItemState& state) {
 
 void Presenter::onTrayItemRemoved(TrayItemId item) { bridge_.onTrayItemRemoved(item); }
 
+void Presenter::onClipboard(ClipKind kind, const std::vector<uint8_t>& bytes) { bridge_.onClipboard(kind, bytes); }
+
 void Presenter::onPointerLock(WindowId window, bool isLocked) { bridge_.onPointerLock(window, isLocked); }
 
 Presenter::Node& Presenter::nodeFor(WindowLayers& window, const NodeState& state) {

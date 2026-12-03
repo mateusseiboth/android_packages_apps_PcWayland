@@ -10,16 +10,21 @@ class WaylandApp : Application() {
     lateinit var keyboards: KeyboardLayouts
         private set
 
+    lateinit var clipboard: ClipboardSync
+        private set
+
     override fun onCreate() {
         super.onCreate()
         windows = WindowHub(this)
         keyboards = KeyboardLayouts(this)
+        clipboard = ClipboardSync(this)
         NativeCompositor.listener = windows
         NativeCompositor.trayListener = TrayHub
         if (CompositorService.isForThisUser()) startService(Intent(this, CompositorService::class.java))
     }
 
     private var hasKeyboards = false
+    private var hasClipboard = false
 
     /** The compositor is serving (it starts here when it was not yet) and knows the keyboard layout. */
     fun ensureCompositor(): Boolean {
@@ -27,6 +32,8 @@ class WaylandApp : Application() {
         if (!hasKeyboards) mainExecutor.execute {
             if (!hasKeyboards) keyboards.start()
             hasKeyboards = true
+            if (!hasClipboard) clipboard.start()
+            hasClipboard = true
         }
         return true
     }

@@ -44,6 +44,23 @@ object NativeCompositor {
         MenuOpened(5), MenuClicked(6),
     }
 
+    /** What the clipboard carries; the codes are the native side's ClipKind. */
+    enum class ClipKind(val code: Int) {
+        Text(0), Image(1);
+
+        companion object {
+            fun of(code: Int) = entries.firstOrNull { it.code == code }
+        }
+    }
+
+    /** A Linux app copied something (text as UTF-8, or a PNG), on the main thread. */
+    fun interface ClipboardListener {
+        fun onClipboard(kind: ClipKind, data: ByteArray)
+    }
+
+    @Volatile
+    var clipboardListener: ClipboardListener? = null
+
     private val main = Handler(Looper.getMainLooper())
 
     init {
@@ -104,6 +121,14 @@ object NativeCompositor {
         main.post { trayListener?.onTrayItemRemoved(id) }
     }
 
+    @JvmStatic
+    fun onClipboard(kind: Int, data: ByteArray) {
+        val known = ClipKind.of(kind) ?: return
+        main.post { clipboardListener?.onClipboard(known, data) }
+    }
+
+    fun setClip(kind: ClipKind, data: ByteArray) = nativeSetClip(kind.code, data)
+
     fun sendTrayAction(id: Int, action: TrayAction, argument: Int = 0) = nativeTrayAction(id, action.code, argument)
 
     /** Null when serving, else why the socket could not be opened (for the log). */
@@ -129,4 +154,5 @@ object NativeCompositor {
     @JvmStatic external fun nativeSetKeymap(table: IntArray)
     @JvmStatic external fun nativeSetDensity(density: Float)
     @JvmStatic external fun nativeTrayAction(item: Int, action: Int, argument: Int)
+    @JvmStatic external fun nativeSetClip(kind: Int, data: ByteArray)
 }

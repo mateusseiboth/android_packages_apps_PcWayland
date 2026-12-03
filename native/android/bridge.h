@@ -1,7 +1,9 @@
 // Calls from the compositor thread into the app's Kotlin side (NativeCompositor's callbacks).
 #pragma once
 
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "wl/scene.h"
 
@@ -19,6 +21,7 @@ public:
     virtual void onPointerLock(WindowId window, bool isLocked) = 0;
     virtual void onTrayItemChanged(TrayItemId item, const TrayItemState& state) = 0;
     virtual void onTrayItemRemoved(TrayItemId item) = 0;
+    virtual void onClipboard(ClipKind kind, const std::vector<uint8_t>& bytes) = 0;
     // The compositor thread is about to end (detach it from the VM).
     virtual void onThreadExit() {}
 };

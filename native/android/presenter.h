@@ -41,6 +41,7 @@ public:
     void onPointerLock(WindowId window, bool isLocked) override;
     void onTrayItemChanged(TrayItemId item, const TrayItemState& state) override;
     void onTrayItemRemoved(TrayItemId item) override;
+    void onClipboard(ClipKind kind, const std::vector<uint8_t>& bytes) override;
 
     // Runs `then` on the compositor thread once the sync_file `fence` signals (at once for -1).
     void afterFence(int fence, std::function<void()> then);

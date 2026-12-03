@@ -10,7 +10,8 @@ libadwaita header bars). Nothing is composed into one big surface: each Wayland 
 ![Steam, an X11 app, running with the GPU through PcWayland.](docs/screenshots/01-steam-x11.png)
 
 Phase 2 of Linux apps. X11 apps run through xwayland-satellite, and the containers' sound plays on
-Android. Text input (IME), the clipboard, drag and drop and touch are phase 3 (see "Not done yet").
+Android. The clipboard is shared with Android (text and pictures). Text input (IME), drag and drop and
+touch are phase 3 (see "Not done yet").
 
 ## Usage
 
@@ -199,11 +200,48 @@ uses `zxdg_decoration_manager_v1` (server side here, so it draws no frame of its
 (`WindowRequest.ACTIVATE`, `ActivityManager.AppTask.moveToFront`). Activation tokens are random, kept
 for the newest 64 and work once (`native/core/activation_tokens.cc`).
 
-Optional protocols it can use that are not offered: `zwp_primary_selection_device_manager_v1` and a
-real `wl_data_device_manager` (the clipboard is phase 3), `zxdg_exporter_v2` (xdg-foreign: windows of
+Its clipboard (`CLIPBOARD`) goes through `wl_data_device_manager` (see "Clipboard"), so copy and paste work
+between X11 apps, Wayland apps and Android.
+
+Optional protocols it can use that are not offered: `zwp_primary_selection_device_manager_v1` (the
+middle-click selection stays inside each app), `zxdg_exporter_v2` (xdg-foreign: windows of
 one app across clients), `zwp_tablet_manager_v2` (tablets) and `wp_linux_drm_syncobj_manager_v1`
 (explicit sync), and `wl_drm` (Mesa's old buffer protocol; Xwayland's glamor is expected to take the
 GPU from linux-dmabuf's feedback instead, and falls back to drawing in software when it cannot).
+
+### Clipboard
+
+Copy in an Android app, paste in a Linux app (Wayland or X11), and the other way round. Text and pictures
+(PNG) travel; anything else a Linux app offers (HTML, files) stays between Linux apps.
+
+```
+Android ClipboardManager ◄─► ClipboardSync ◄─JNI─► Selection (native/wl/selection.cc) ◄─► wl_data_device
+                                  │                                                          of the apps
+                       ClipProvider (pictures)                     xwayland-satellite ◄─► X11 CLIPBOARD
+```
+
+- **Android to Linux.** `ClipboardSync` listens for primary clip changes, and also reads the clip each time a
+  Linux window gets focus. Text goes as UTF-8, a picture as PNG (other image types are decoded and
+  re-encoded). `Selection::setAndroidClip` replaces the selection (a Linux app that held it gets
+  `cancelled`) and the keyboard-focused client's `wl_data_device` gets a `wl_data_offer` with
+  `text/plain;charset=utf-8`, `text/plain`, `UTF8_STRING`, `TEXT`, `STRING` (or `image/png`). Other clients get
+  it when they get focus, as the protocol wants. `wl_data_offer.receive` writes the bytes into the app's pipe
+  without blocking the compositor.
+- **Linux to Android.** When an app sets the selection, the compositor reads the best format it offers
+  (text before picture) through a pipe on the event loop, at most 256 KiB of text (Android's binder carries
+  the clip) or 16 MiB of picture, and gives up after 5 seconds. `ClipboardSync` sets it as the primary clip;
+  a picture is saved in the cache and served by `ClipProvider` (a content URI the clipboard grants to the app
+  that pastes). When the app that copied exits, its last content stays selected for the others.
+- **No loops.** A clip set from Linux carries `FROM_LINUX` in its description and is skipped by the listener;
+  the compositor also ignores a clip equal to what the selection already holds.
+- **Permissions.** `READ_CLIPBOARD_IN_BACKGROUND` (signature|role, granted to this platform-signed app)
+  lets it read the clip while an Android app has the focus; without it Android only lets the focused app
+  read. `SUPPRESS_CLIPBOARD_ACCESS_NOTIFICATION` hides the "pasted from clipboard" toast for those reads.
+  Writing the clip needs nothing. The compositor runs in the Android user of the app (one process per user),
+  so it shares that user's clipboard.
+- A Linux app may set the selection without having the focus (xclip run from a terminal); an app that
+  clears it clears only its own. Limits: not primary selection, no drag and drop (`start_drag` cancels its
+  source), no HTML or file lists.
 
 ### Audio
 
@@ -273,7 +311,7 @@ and tries again every 5 s.
 | wl_seat (pointer, keyboard) | 9 |
 | wl_output | 4 |
 | zxdg_output_manager_v1 | 3 |
-| wl_data_device_manager (stub: no selection, no drag) | 3 |
+| wl_data_device_manager (clipboard; no drag and drop) | 3 |
 | xdg_wm_base | 6 |
 | zxdg_decoration_manager_v1 (always server side) | 1 |
 | zwp_linux_dmabuf_v1 (with feedback) | 4 |
@@ -296,7 +334,7 @@ ours); the core protocol comes from `external/wayland`.
 | `native/wl` | The Wayland server: surfaces and subsurfaces, xdg-shell, decorations, seat, outputs and friends, linux-dmabuf; `Scene` is what it asks of Android |
 | `native/android` | The `Scene` on Android (`Presenter`), buffer import, EGL formats, the compositor thread, JNI |
 | `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines, shortcut plan, app watch, key layouts, pointer mapping, launch bounds, window drags, SVG icons, audio format and idle policy |
-| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `SelfDecoratedWindowActivity`, `TaskBounds`, `TaskDrag`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService`, `AudioOut`, `AudioPlayer`, `TrayHub`, `TrayService` |
+| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `SelfDecoratedWindowActivity`, `TaskBounds`, `TaskDrag`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService`, `AudioOut`, `AudioPlayer`, `TrayHub`, `TrayService`, `ClipboardSync`, `ClipProvider` |
 | `x11/` | The X11 bundle every container gets (`build_bundle.sh`) with `pc-tray` and `pc-tray-x11`, the tray of the container's session |
 
 ## Tests
@@ -336,7 +374,9 @@ socket that `system_app` can create and the container processes can connect to; 
 to `pc_containerd`'s socket; SurfaceFlinger (and the HWC and allocator) using the app's dmabuf and memfd
 fds (`fd use` on `system_app`, the client's `dmabuf_heap_device`/GPU buffer types and `appdomain_tmpfs`);
 `system_app` reading `/dev/dri/renderD*` attributes (for the main device number); `system_app` creating,
-reading and writing the `audio-out` FIFO there and the container processes writing it.
+reading and writing the `audio-out` FIFO there and the container processes writing it; the clipboard's pipes
+(fds passed over the socket: `fd use` and `fifo_file` read and write between `system_app` and the containers'
+processes) and `system_app` reading Android's clipboard in the background.
 
 ## Not done yet (phase 3)
 
@@ -344,8 +384,8 @@ Clean places to add them:
 
 - **Text input / IME**: `zwp_text_input_v3` next to the seat (`native/wl/seat.cc`); the Activity's
   `onCreateInputConnection` would feed it.
-- **Clipboard and drag and drop**: `native/wl/outputs.cc` has a `wl_data_device_manager` stub that
-  cancels every source; a real one would bridge to `ClipboardManager`.
+- **Drag and drop**: `native/wl/selection.cc` serves the clipboard; `start_drag` cancels its source. The
+  primary selection (`zwp_primary_selection_device_manager_v1`) would sit next to it.
 - **Audio input** (microphone) and per-app volume: only one output stream, the containers' default sink.
 - **Touch** (`wl_touch`), tablets, pointer gestures, `zwp_confined_pointer_v1` activation,
   `wp_cursor_shape_v1`, `linux-drm-syncobj-v1` (explicit sync), multi-plane
@@ -409,5 +449,7 @@ Built on the work of these projects, with thanks:
 - [Android Open Source Project](https://source.android.com/) and [LineageOS](https://lineageos.org/):
   SurfaceControl, AHardwareBuffer, the desktop windowing this builds on.
 - [Android-x86](https://www.android-x86.org/) and [BlissOS](https://blissos.org/), for Android on PCs.
+- freedesktop's [Wayland core protocol](https://wayland.freedesktop.org/docs/html/apa.html) (`wl_data_device`)
+  is what the clipboard speaks; no code taken.
 - [Piperella](https://github.com/Piperella/Piperella-Wayland-Compositor), another Wayland compositor
   hosted on Android (no code taken: it composes every window into one SurfaceView, this one does not).

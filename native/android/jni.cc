@@ -17,6 +17,7 @@
 #include "android/presenter.h"
 #include "core/keymap.h"
 #include "wl/seat.h"
+#include "wl/selection.h"
 #include "wl/tray.h"
 
 namespace pcwl {
@@ -30,7 +31,7 @@ std::mutex gMutex;
 std::unique_ptr<Compositor> gCompositor;
 
 struct Callbacks {
-    jmethodID mapped, changed, unmapped, request, drag, cursor, lock, trayItem, trayRemoved;
+    jmethodID mapped, changed, unmapped, request, drag, cursor, lock, trayItem, trayRemoved, clipboard;
 } gCallbacks;
 
 JNIEnv* envForThisThread() {
@@ -156,6 +157,15 @@ public:
         JNIEnv* env = envForThisThread();
         env->CallStaticVoidMethod(gClass, gCallbacks.trayRemoved, jint(item));
         clearException(env);
+    }
+
+    void onClipboard(ClipKind kind, const std::vector<uint8_t>& bytes) override {
+        JNIEnv* env = envForThisThread();
+        jbyteArray data = env->NewByteArray(jsize(bytes.size()));
+        env->SetByteArrayRegion(data, 0, jsize(bytes.size()), reinterpret_cast<const jbyte*>(bytes.data()));
+        env->CallStaticVoidMethod(gClass, gCallbacks.clipboard, jint(kind), data);
+        clearException(env);
+        env->DeleteLocalRef(data);
     }
 
     void onThreadExit() override { gVm->DetachCurrentThread(); }
@@ -327,6 +337,17 @@ void nativeTrayAction(JNIEnv*, jclass, jint item, jint action, jint argument) {
     post([=](Server& server, Presenter&) { handler(server.tray(), TrayItemId(item), argument); });
 }
 
+// Android's primary clip changed: kind is a ClipKind (NativeCompositor.ClipKind).
+void nativeSetClip(JNIEnv* env, jclass, jint kind, jbyteArray data) {
+    if (kind < 0 || kind > int(ClipKind::Image)) return;
+    jsize length = env->GetArrayLength(data);
+    std::vector<uint8_t> bytes(static_cast<size_t>(length));
+    env->GetByteArrayRegion(data, 0, length, reinterpret_cast<jbyte*>(bytes.data()));
+    post([kind, bytes = std::move(bytes)](Server& server, Presenter&) mutable {
+        server.selection().setAndroidClip(ClipKind(kind), std::move(bytes));
+    });
+}
+
 const JNINativeMethod kMethods[] = {
     {"nativeStart", "(Ljava/lang/String;IFIIILjava/lang/String;II)Ljava/lang/String;", reinterpret_cast<void*>(nativeStart)},
     {"nativeStop", "()V", reinterpret_cast<void*>(nativeStop)},
@@ -345,6 +366,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeSetKeymap", "([I)V", reinterpret_cast<void*>(nativeSetKeymap)},
     {"nativeSetDensity", "(F)V", reinterpret_cast<void*>(nativeSetDensity)},
     {"nativeTrayAction", "(III)V", reinterpret_cast<void*>(nativeTrayAction)},
+    {"nativeSetClip", "(I[B)V", reinterpret_cast<void*>(nativeSetClip)},
 };
 
 }  // namespace
@@ -368,6 +390,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.lock = env->GetStaticMethodID(gClass, "onPointerLock", "(IZ)V");
     gCallbacks.trayItem = env->GetStaticMethodID(gClass, "onTrayItem", "(I[B[BIZIII[B[I[I[I[B)V");
     gCallbacks.trayRemoved = env->GetStaticMethodID(gClass, "onTrayItemRemoved", "(I)V");
+    gCallbacks.clipboard = env->GetStaticMethodID(gClass, "onClipboard", "(I[B)V");
     if (env->RegisterNatives(gClass, kMethods, jint(sizeof kMethods / sizeof kMethods[0])) != 0) return JNI_ERR;
     return JNI_VERSION_1_6;
 }

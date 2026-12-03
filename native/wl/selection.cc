@@ -313,7 +313,9 @@ void Selection::onSourceDestroyed(wl_resource* source) {
 void Selection::setAndroidClip(ClipKind kind, std::vector<uint8_t> bytes) {
     if (bytes.empty() || bytes.size() > maxClipBytes(kind)) return;
     Content content{kind, std::make_shared<const std::vector<uint8_t>>(std::move(bytes))};
-    bool isSame = clip_ && !source_ && clip_->kind == kind && *clip_->bytes == *content.bytes;
+    // The selection already holds this content (it is the Linux copy that Android's clip came from).
+    const std::optional<Content>& current = source_ ? lastRead_ : clip_;
+    bool isSame = current && current->kind == kind && *current->bytes == *content.bytes;
     if (isSame) return;
     dropReaders();
     if (source_) wl_data_source_send_cancelled(source_);
