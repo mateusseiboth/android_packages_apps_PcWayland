@@ -62,6 +62,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         rememberPointer(event)
+        if (event.classification == MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE) return onFingerScroll(event)
         drag?.let { return onDrag(it, event) }
         onMove(event)
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
@@ -128,6 +129,36 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         return true
     }
 
+    // A touchpad's two-finger scroll arrives as a fake finger (down, moves, up) classified as a swipe,
+    // with the distance in the scroll axes. It moves no pointer and presses no button; the end is the
+    // release (or cancel) of that finger.
+    private fun onFingerScroll(event: MotionEvent): Boolean {
+        val ends = event.actionMasked in DRAG_ENDS
+        val scrolls = event.actionMasked == MotionEvent.ACTION_MOVE
+        val density = resources.displayMetrics.density
+        if (scrolls) sendFingerScroll(event, density)
+        if (ends) sendFingerStop(event.eventTime)
+        return true
+    }
+
+    // Distances are per sample, not accumulated: the batched samples count too.
+    private fun sendFingerScroll(event: MotionEvent, density: Float) {
+        val samples = (0 until event.historySize).map { index ->
+            event.getHistoricalAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE, index) to
+                event.getHistoricalAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE, index)
+        } + (event.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE) to event.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE))
+        val total = samples.fold(0f to 0f) { sum, sample -> (sum.first + sample.first) to (sum.second + sample.second) }
+        for (motion in PointerMapping.fingerScroll(total.first, total.second, density)) {
+            NativeCompositor.nativeAxis(window, motion.axis, motion.value.toFloat(), motion.value120, AXIS_SOURCE_FINGER, event.eventTime)
+        }
+    }
+
+    private fun sendFingerStop(timeMs: Long) {
+        for (axis in listOf(PointerMapping.AXIS_VERTICAL, PointerMapping.AXIS_HORIZONTAL)) {
+            NativeCompositor.nativeAxisStop(window, axis, AXIS_SOURCE_FINGER, timeMs)
+        }
+    }
+
     private fun rememberPointer(event: MotionEvent) {
         rawX = event.rawX
         rawY = event.rawY
@@ -172,6 +203,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
 
     companion object {
         private const val AXIS_SOURCE_WHEEL = 0
+        private const val AXIS_SOURCE_FINGER = 1
         private val DRAG_ENDS = setOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)
     }
 }

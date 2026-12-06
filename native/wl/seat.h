@@ -35,6 +35,7 @@ public:
     // Input from Android. Positions are window pixels; times are milliseconds (CLOCK_MONOTONIC).
     void pointerMotion(WindowId window, double xPx, double yPx, uint32_t timeMs);
     void pointerButton(WindowId window, uint32_t button, bool isPressed, uint32_t timeMs);
+    void pointerAxisStop(WindowId window, uint32_t axis, uint32_t source, uint32_t timeMs);
     void pointerAxis(WindowId window, uint32_t axis, double value, int32_t value120, uint32_t source,
                      uint32_t timeMs);
     void pointerLeave(WindowId window);

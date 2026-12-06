@@ -180,7 +180,9 @@ void onFrame(void* data, wl_pointer*) { static_cast<Events*>(data)->log.push_bac
 void onAxisSource(void* data, wl_pointer*, uint32_t source) {
     static_cast<Events*>(data)->log.push_back("source " + std::to_string(source));
 }
-void onAxisStop(void*, wl_pointer*, uint32_t, uint32_t) {}
+void onAxisStop(void* data, wl_pointer*, uint32_t, uint32_t axis) {
+    static_cast<Events*>(data)->log.push_back("stop " + std::to_string(axis));
+}
 void onAxisDiscrete(void* data, wl_pointer*, uint32_t, int32_t d) {
     static_cast<Events*>(data)->log.push_back("discrete " + std::to_string(d));
 }
