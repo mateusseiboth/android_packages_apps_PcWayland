@@ -91,6 +91,18 @@ static void wheelClicksSendValue120() {
     CHECK(f.logged("axis 0 15"));
 }
 
+static void fingerScrollIsContinuousAndEndsWithStop() {
+    Fixture f;
+    f.seat().pointerMotion(f.id, 10, 10, 1);
+    f.seat().pointerAxis(f.id, WL_POINTER_AXIS_VERTICAL_SCROLL, 3, 0, WL_POINTER_AXIS_SOURCE_FINGER, 2);
+    f.seat().pointerAxisStop(f.id, WL_POINTER_AXIS_VERTICAL_SCROLL, WL_POINTER_AXIS_SOURCE_FINGER, 3);
+    f.client.roundtrip();
+    CHECK(f.logged("source 1"));
+    CHECK(f.logged("axis 0 3"));
+    CHECK(f.logged("stop 0"));
+    CHECK(!f.logged("value120 0"));
+}
+
 static void theKeymapAndRepeatArriveWithTheKeyboard() {
     Fixture f;
     CHECK(f.client.events.keymapFd >= 0);
@@ -205,6 +217,7 @@ int main() {
     RUN(leavingTheSurfaceSendsLeave);
     RUN(buttonsGoToTheFocusedSurface);
     RUN(wheelClicksSendValue120);
+RUN(fingerScrollIsContinuousAndEndsWithStop);
     RUN(theKeymapAndRepeatArriveWithTheKeyboard);
     RUN(aNewLayoutResendsTheKeymap);
     RUN(focusSendsEnterAndKeysCarryModifiers);

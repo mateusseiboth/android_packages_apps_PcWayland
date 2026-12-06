@@ -38,4 +38,13 @@ object PointerMapping {
     ).filter { it.second != 0.0 }.map { (axis, notches) ->
         AxisMotion(axis, notches * PIXELS_PER_NOTCH, Math.round(notches * 120).toInt())
     }
+
+    /**
+     * A touchpad's two-finger scroll (AXIS_GESTURE_SCROLL_X/Y_DISTANCE, display pixels, positive
+     * toward later content, like Wayland's axes). Continuous: no wheel steps.
+     */
+    fun fingerScroll(distanceX: Float, distanceY: Float, density: Float): List<AxisMotion> = listOf(
+        AXIS_VERTICAL to distanceY.toDouble(),
+        AXIS_HORIZONTAL to distanceX.toDouble(),
+    ).filter { it.second != 0.0 }.map { (axis, pixels) -> AxisMotion(axis, pixels / density, 0) }
 }

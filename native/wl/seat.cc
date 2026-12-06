@@ -489,6 +489,17 @@ void Seat::pointerAxis(WindowId id, uint32_t axis, double value, int32_t value12
     sendPointerFrame(pointerFocus_->client());
 }
 
+void Seat::pointerAxisStop(WindowId id, uint32_t axis, uint32_t source, uint32_t timeMs) {
+    if (!pointerFocus_ || pointerWindow_ != id) return;
+    forPointers(pointerFocus_->client(), [&](wl_resource* r) {
+        int version = wl_resource_get_version(r);
+        if (version < WL_POINTER_AXIS_STOP_SINCE_VERSION) return;
+        wl_pointer_send_axis_source(r, source);
+        wl_pointer_send_axis_stop(r, timeMs, axis);
+    });
+    sendPointerFrame(pointerFocus_->client());
+}
+
 void Seat::pointerLeave(WindowId id) {
     if (pointerWindow_ != id) return;
     setPointerFocus(nullptr, {});

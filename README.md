@@ -150,7 +150,8 @@ feedback's main device is the GPU's render node.
 
 `WaylandView` turns MotionEvents into `wl_pointer` events (logical coordinates, hit-tested through the
 window's surfaces and their input regions), buttons (`BTN_LEFT`...`BTN_EXTRA`), wheel steps
-(`axis_value120`, 15 per notch) and frames. A touch screen finger acts as the left button for now.
+(`axis_value120`, 15 per notch), a touchpad's two-finger scroll (continuous `axis` in logical pixels,
+`axis_source` finger, `axis_stop` at the end) and frames. A touch screen finger acts as the left button for now.
 Key events send the kernel's scan code (evdev); the xkb keymap is built from Android's layout
 (`native/core/keymap.cc`: four levels per key from `KeyCharacterMap`, a fixed table for keys that type
 nothing) and compiled with the tree's libxkbcommon. Key repeats are the client's (`repeat_info`).

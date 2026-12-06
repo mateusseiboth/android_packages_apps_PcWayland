@@ -28,6 +28,20 @@ class PointerMappingTest {
     }
 
     @Test
+    fun twoFingerScrollKeepsItsSignAndBecomesLogicalPixels() {
+        val scroll = PointerMapping.fingerScroll(distanceX = -4f, distanceY = 6f, density = 2f)
+        assertEquals(
+            listOf(AxisMotion(PointerMapping.AXIS_VERTICAL, 3.0, 0), AxisMotion(PointerMapping.AXIS_HORIZONTAL, -2.0, 0)),
+            scroll,
+        )
+    }
+
+    @Test
+    fun twoFingerScrollWithoutDistanceSendsNothing() {
+        assertEquals(emptyList<AxisMotion>(), PointerMapping.fingerScroll(0f, 0f, 1f))
+    }
+
+    @Test
     fun noMotionNoEvents() {
         assertEquals(emptyList<AxisMotion>(), PointerMapping.wheel(0f, 0f))
     }

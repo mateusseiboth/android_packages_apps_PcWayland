@@ -148,6 +148,7 @@ object NativeCompositor {
     @JvmStatic external fun nativeMotion(window: Int, x: Float, y: Float, timeMs: Long)
     @JvmStatic external fun nativeButton(window: Int, button: Int, isPressed: Boolean, timeMs: Long)
     @JvmStatic external fun nativeAxis(window: Int, axis: Int, value: Float, value120: Int, source: Int, timeMs: Long)
+    @JvmStatic external fun nativeAxisStop(window: Int, axis: Int, source: Int, timeMs: Long)
     @JvmStatic external fun nativeLeave(window: Int)
     @JvmStatic external fun nativeRelative(window: Int, dx: Float, dy: Float, dxRaw: Float, dyRaw: Float, timeUs: Long)
     @JvmStatic external fun nativeKey(window: Int, code: Int, isPressed: Boolean, timeMs: Long)
