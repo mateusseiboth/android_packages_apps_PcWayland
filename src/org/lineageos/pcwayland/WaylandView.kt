@@ -86,11 +86,17 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     }
 
     /**
-     * The client's cursor: a [width] x [height] pixel image shown at [surfaceWidth] x [surfaceHeight]
+     * The client's cursor. A [shape] (wp_cursor_shape_device_v1.shape, not 0) is Android's own pointer of
+     * that kind, so it looks like the system's and follows the pointer style of Settings. Otherwise a
+     * [width] x [height] pixel image shown at [surfaceWidth] x [surfaceHeight]
      * logical, its hotspot ([hotX], [hotY]) logical. Logical units become pixels with the compositor's
      * density (the service's), the one its windows are drawn and hit-tested with.
      */
-    fun setCursor(pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int) {
+    fun setCursor(pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int, shape: Int = 0) {
+        if (shape != 0) {
+            pointerIcon = PointerIcon.getSystemIcon(context, SHAPE_TYPES.getOrDefault(shape, PointerIcon.TYPE_ARROW))
+            return
+        }
         if (pixels == null || width <= 0 || height <= 0 || surfaceWidth <= 0 || surfaceHeight <= 0) {
             pointerIcon = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
             return
@@ -205,5 +211,45 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         private const val AXIS_SOURCE_WHEEL = 0
         private const val AXIS_SOURCE_FINGER = 1
         private val DRAG_ENDS = setOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)
+
+        // wp_cursor_shape_device_v1.shape (1 default ... 36 all_resize) to Android's pointer of that kind.
+        private val SHAPE_TYPES = mapOf(
+            1 to PointerIcon.TYPE_ARROW,
+            2 to PointerIcon.TYPE_CONTEXT_MENU,
+            3 to PointerIcon.TYPE_HELP,
+            4 to PointerIcon.TYPE_HAND,
+            5 to PointerIcon.TYPE_WAIT,
+            6 to PointerIcon.TYPE_WAIT,
+            7 to PointerIcon.TYPE_CELL,
+            8 to PointerIcon.TYPE_CROSSHAIR,
+            9 to PointerIcon.TYPE_TEXT,
+            10 to PointerIcon.TYPE_VERTICAL_TEXT,
+            11 to PointerIcon.TYPE_ALIAS,
+            12 to PointerIcon.TYPE_COPY,
+            13 to PointerIcon.TYPE_ALL_SCROLL,
+            14 to PointerIcon.TYPE_NO_DROP,
+            15 to PointerIcon.TYPE_NO_DROP,
+            16 to PointerIcon.TYPE_GRAB,
+            17 to PointerIcon.TYPE_GRABBING,
+            18 to PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW,
+            19 to PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW,
+            20 to PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW,
+            21 to PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW,
+            22 to PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW,
+            23 to PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW,
+            24 to PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW,
+            25 to PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW,
+            26 to PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW,
+            27 to PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW,
+            28 to PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW,
+            29 to PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW,
+            30 to PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW,
+            31 to PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW,
+            32 to PointerIcon.TYPE_ALL_SCROLL,
+            33 to PointerIcon.TYPE_ZOOM_IN,
+            34 to PointerIcon.TYPE_ZOOM_OUT,
+            35 to PointerIcon.TYPE_COPY,
+            36 to PointerIcon.TYPE_ALL_SCROLL,
+        )
     }
 }

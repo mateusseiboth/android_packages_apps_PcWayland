@@ -3,3 +3,4 @@ Protocol descriptions copied unchanged from wayland-protocols 1.50
 The tree's external/wayland-protocols is older (xdg-shell 3, linux-dmabuf 3, no fractional-scale),
 so the compositor generates its own code from these files with external/wayland's wayland_scanner.
 The core protocol (wayland.xml) comes from external/wayland itself.
+tablet-unstable-v2.xml is only here because cursor-shape-v1.xml refers to its zwp_tablet_tool_v2 (no tablet global is offered).

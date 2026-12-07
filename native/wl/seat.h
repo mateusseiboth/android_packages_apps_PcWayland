@@ -1,6 +1,6 @@
 // wl_seat 9 with a pointer and a keyboard, fed by the Activity's MotionEvents and KeyEvents.
 // Also zwp_relative_pointer_manager_v1 1 and zwp_pointer_constraints_v1 1 (locked pointers become
-// Android pointer capture), cursor surfaces (wl_pointer.set_cursor to PointerIcon) and xdg_popup grabs.
+// Android pointer capture), wp_cursor_shape_manager_v1 2, cursor surfaces (wl_pointer.set_cursor to PointerIcon) and xdg_popup grabs.
 // Touch, tablets and text input are not here (phase 3); the clipboard is wl/selection.cc.
 #pragma once
 
@@ -50,6 +50,8 @@ public:
     void onPopupUnmapped(XdgPopup& popup);
     void onSurfaceGone(Surface& surface);
     void onCursorCommitted(CursorRole& cursor);
+    // wp_cursor_shape_device_v1.set_shape: the cursor is the Android pointer of that shape.
+    void onCursorShape(wl_client* client, uint32_t shape);
     void onConstraintChanged();
 
     // Bookkeeping for bound resources.

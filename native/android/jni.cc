@@ -113,7 +113,7 @@ public:
         CursorImage shape = image.value_or(CursorImage{});
         env->CallStaticVoidMethod(gClass, gCallbacks.cursor, jint(window), pixels, jint(shape.width),
                                   jint(shape.height), jint(shape.surfaceWidth), jint(shape.surfaceHeight),
-                                  jint(shape.hotspotX), jint(shape.hotspotY));
+                                  jint(shape.hotspotX), jint(shape.hotspotY), jint(shape.shape));
         clearException(env);
         if (pixels) env->DeleteLocalRef(pixels);
     }
@@ -393,7 +393,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.unmapped = env->GetStaticMethodID(gClass, "onWindowUnmapped", "(I)V");
     gCallbacks.request = env->GetStaticMethodID(gClass, "onWindowRequest", "(II)V");
     gCallbacks.drag = env->GetStaticMethodID(gClass, "onWindowDrag", "(II)V");
-    gCallbacks.cursor = env->GetStaticMethodID(gClass, "onCursor", "(I[IIIIIII)V");
+    gCallbacks.cursor = env->GetStaticMethodID(gClass, "onCursor", "(I[IIIIIIII)V");
     gCallbacks.lock = env->GetStaticMethodID(gClass, "onPointerLock", "(IZ)V");
     gCallbacks.trayItem = env->GetStaticMethodID(gClass, "onTrayItem", "(I[B[BIZIII[B[I[I[I[B)V");
     gCallbacks.trayRemoved = env->GetStaticMethodID(gClass, "onTrayItemRemoved", "(I)V");

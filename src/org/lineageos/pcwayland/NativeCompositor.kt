@@ -21,8 +21,9 @@ object NativeCompositor {
         fun onWindowUnmapped(window: Int)
         fun onWindowRequest(window: Int, request: WindowRequest)
         fun onWindowDrag(window: Int, edges: Int)
-        // A cursor image of width x height pixels shown at surfaceWidth x surfaceHeight logical, hotspot logical.
-        fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int)
+        // A cursor image of width x height pixels shown at surfaceWidth x surfaceHeight logical, hotspot logical,
+        // or (shape not 0) the wp_cursor_shape_device_v1.shape the client asked for, which has no image.
+        fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int, shape: Int)
         fun onPointerLock(window: Int, isLocked: Boolean)
     }
 
@@ -92,8 +93,8 @@ object NativeCompositor {
     fun onWindowDrag(window: Int, edges: Int) = onMain { onWindowDrag(window, edges) }
 
     @JvmStatic
-    fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int) =
-        onMain { onCursor(window, pixels, width, height, surfaceWidth, surfaceHeight, hotX, hotY) }
+    fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int, shape: Int) =
+        onMain { onCursor(window, pixels, width, height, surfaceWidth, surfaceHeight, hotX, hotY, shape) }
 
     @JvmStatic
     fun onPointerLock(window: Int, isLocked: Boolean) = onMain { onPointerLock(window, isLocked) }

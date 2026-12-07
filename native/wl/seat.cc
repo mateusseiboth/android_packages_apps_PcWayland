@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "core/cursor.h"
+#include "cursor-shape-v1-server-protocol.h"
 #include "pointer-constraints-unstable-v1-server-protocol.h"
 #include "relative-pointer-unstable-v1-server-protocol.h"
 #include "wl/selection.h"
@@ -82,6 +83,10 @@ namespace {
 constexpr uint32_t kSeatVersion = 9;
 constexpr uint32_t kRelativePointerVersion = 1;
 constexpr uint32_t kConstraintsVersion = 1;
+constexpr uint32_t kCursorShapeVersion = 2;
+// wp_cursor_shape_device_v1.shape: default (1) to all_resize (36, since version 2).
+constexpr uint32_t kCursorShapeMax = 36;
+constexpr uint32_t kCursorShapeInvalid = 1;  // wp_cursor_shape_device_v1.error.invalid_shape
 
 Seat& seatOf(wl_resource* r) { return *static_cast<Seat*>(wl_resource_get_user_data(r)); }
 
@@ -266,6 +271,50 @@ void bindConstraints(wl_client* client, void* data, uint32_t version, uint32_t i
     wl_resource_set_implementation(resource, &kConstraintsImpl, data, nullptr);
 }
 
+// wp_cursor_shape_manager_v1: the client names the cursor and the compositor shows Android's own
+// pointer for it, so a Linux window's pointer looks like the system's and follows its style.
+void cursorShapeSetShape(wl_client* client, wl_resource* r, uint32_t, uint32_t shape) {
+    if (shape < 1 || shape > kCursorShapeMax) {
+        wl_resource_post_error(r, kCursorShapeInvalid, "invalid cursor shape %u", shape);
+        return;
+    }
+    seatOf(r).onCursorShape(client, shape);
+}
+
+const struct wp_cursor_shape_device_v1_interface kCursorShapeDeviceImpl = {destroyRequest,
+                                                                            cursorShapeSetShape};
+
+void cursorShapeCreateDevice(wl_client* client, wl_resource* manager, uint32_t id) {
+    wl_resource* resource =
+        wl_resource_create(client, &wp_cursor_shape_device_v1_interface, wl_resource_get_version(manager), id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &kCursorShapeDeviceImpl, wl_resource_get_user_data(manager),
+                                   nullptr);
+}
+
+void cursorShapeGetPointer(wl_client* client, wl_resource* r, uint32_t id, wl_resource*) {
+    cursorShapeCreateDevice(client, r, id);
+}
+
+void cursorShapeGetTabletTool(wl_client* client, wl_resource* r, uint32_t id, wl_resource*) {
+    cursorShapeCreateDevice(client, r, id);
+}
+
+const struct wp_cursor_shape_manager_v1_interface kCursorShapeManagerImpl = {
+    destroyRequest, cursorShapeGetPointer, cursorShapeGetTabletTool};
+
+void bindCursorShape(wl_client* client, void* data, uint32_t version, uint32_t id) {
+    wl_resource* resource = wl_resource_create(client, &wp_cursor_shape_manager_v1_interface, int(version), id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &kCursorShapeManagerImpl, data, nullptr);
+}
+
 void appendKey(wl_array* keys, uint32_t key) {
     *static_cast<uint32_t*>(wl_array_add(keys, sizeof key)) = key;
 }
@@ -280,6 +329,8 @@ Seat::Seat(Server& server) : server_(server) {
                      this, bindRelativeManager);
     wl_global_create(server.display(), &zwp_pointer_constraints_v1_interface, kConstraintsVersion, this,
                      bindConstraints);
+    wl_global_create(server.display(), &wp_cursor_shape_manager_v1_interface, kCursorShapeVersion, this,
+                     bindCursorShape);
     xkbContext_ = xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES);
     setKeymap(buildKeymapText({}));
 }
@@ -620,6 +671,13 @@ void Seat::onCursorCommitted(CursorRole& cursor) {
     cursor.surface()->markBufferCopied();
     if (!pointerFocus_ || pointerFocus_->client() != cursor.surface()->client()) return;
     server_.scene().onCursor(pointerWindow_, cursor.image());
+}
+
+void Seat::onCursorShape(wl_client* client, uint32_t shape) {
+    if (!pointerFocus_ || pointerFocus_->client() != client) return;
+    CursorImage image;
+    image.shape = shape;
+    server_.scene().onCursor(pointerWindow_, image);
 }
 
 void Seat::onConstraintChanged() { updateConstraint(); }

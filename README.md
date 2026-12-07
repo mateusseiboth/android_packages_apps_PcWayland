@@ -156,7 +156,10 @@ Key events send the kernel's scan code (evdev); the xkb keymap is built from And
 (`native/core/keymap.cc`: four levels per key from `KeyCharacterMap`, a fixed table for keys that type
 nothing) and compiled with the tree's libxkbcommon. Key repeats are the client's (`repeat_info`).
 A locked pointer (`zwp_locked_pointer_v1`) becomes Android pointer capture and relative motion.
-Cursor surfaces become a `PointerIcon`.
+A cursor the client names (`wp_cursor_shape_manager_v1` 2, what GTK 4 and Qt 6 use) is Android's own pointer of
+that kind (`WaylandView.SHAPE_TYPES`: `PointerIcon.getSystemIcon`), so a Linux window shows the system pointer and
+follows the style chosen in Settings > System > Mouse (default, white, with tail). A client that draws its own
+cursor surface (`wl_pointer.set_cursor`, GTK 3 and older toolkits) still becomes a `PointerIcon` of its image.
 
 ### Launcher entries
 
@@ -389,7 +392,7 @@ Clean places to add them:
   primary selection (`zwp_primary_selection_device_manager_v1`) would sit next to it.
 - **Audio input** (microphone) and per-app volume: only one output stream, the containers' default sink.
 - **Touch** (`wl_touch`), tablets, pointer gestures, `zwp_confined_pointer_v1` activation,
-  `wp_cursor_shape_v1`, `linux-drm-syncobj-v1` (explicit sync), multi-plane
+  `linux-drm-syncobj-v1` (explicit sync), multi-plane
   (YUV) dmabufs, `wl_surface` buffer transforms other than normal.
 - **Sound from Steam games**: a game installed through Steam played no sound on a PC. Steam's runtime
   (pressure-vessel, Proton) may not reach the containers' default sink that feeds the audio FIFO;

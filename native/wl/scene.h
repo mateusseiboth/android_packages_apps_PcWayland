@@ -57,6 +57,9 @@ struct WindowFrame {
 };
 
 struct CursorImage {
+    // wp_cursor_shape_device_v1.shape the client asked for, 0 when it sent an image instead. The
+    // presenter shows Android's pointer of that shape and ignores the pixels.
+    uint32_t shape = 0;
     int32_t width = 0;  // pixels of the buffer
     int32_t height = 0;
     // The cursor surface's size in logical coordinates: the buffer over its scale, or the
