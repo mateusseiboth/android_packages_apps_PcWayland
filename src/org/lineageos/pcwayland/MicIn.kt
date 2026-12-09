@@ -119,7 +119,7 @@ class MicIn(private val context: Context, private val path: String) {
     private fun prepare(fd: FileDescriptor) {
         runCatching { Os.fcntlInt(fd, F_SETPIPE_SZ, MicInFormat.PIPE_BYTES) }
             .onFailure { Log.w(TAG, "mic-in: pipe size: ${it.message}") }
-        Os.fcntlInt(fd, OsConstants.F_SETFL, Os.fcntlVoid(fd, OsConstants.F_GETFL) or OsConstants.O_NONBLOCK)
+        Os.fcntlInt(fd, OsConstants.F_SETFL, Os.fcntlInt(fd, OsConstants.F_GETFL, 0) or OsConstants.O_NONBLOCK)
     }
 
     private fun buildRecord(): AudioRecord {
