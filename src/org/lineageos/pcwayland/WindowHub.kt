@@ -97,6 +97,7 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         val parent = records[record.parent]?.activity?.takeUnless { it.isFinishing }
         val intent = Intent(context, frame.activity)
             .putExtra(WindowActivity.EXTRA_WINDOW, window)
+            .setIdentifier(taskIdentifierOf(record))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         parent?.let { return openOver(it, intent, record, density, caption) }
         val metrics = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
@@ -116,12 +117,23 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         parent.startActivity(intent, options.toBundle())
     }
 
+    // Every window is a task of this package: Launcher3's taskbar tells the Linux apps apart by the
+    // identifier of the task's intent (packages/apps/Launcher3, LinuxApps). A dialog without an app_id
+    // is of its parent's app.
+    private fun taskIdentifierOf(record: Record): String? {
+        val appId = record.appId.ifEmpty { records[record.parent]?.appId.orEmpty() }
+        return AppCatalog(context).linuxAppOf(appId)?.let { TASK_APP_PREFIX + it }
+    }
+
     private fun rectOf(b: Bounds) = Rect(b.left, b.top, b.right, b.bottom)
 
     private fun boundsOf(r: Rect) = Bounds(r.left, r.top, r.right, r.bottom)
 
     companion object {
         private const val REOPEN_DELAY_MS = 1500L
+
+        /** Launcher3 reads it (LinuxApps.TASK_PREFIX): change both together. */
+        private const val TASK_APP_PREFIX = "org.lineageos.pcwayland.app:"
         private val FRAMES = mapOf(
             false to Frame(WindowActivity::class.java, captionDp = 40),
             // The client's own title bar is part of its pixels: the content starts at the task's top.

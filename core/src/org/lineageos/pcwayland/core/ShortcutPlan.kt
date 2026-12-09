@@ -5,6 +5,16 @@ data class AppShortcut(val id: String, val label: String, val app: LinuxApp) {
     companion object {
         fun idOf(app: LinuxApp) = "${app.container}/${app.id}"
 
+        /**
+         * The entry a window is of, by its Wayland app_id (WM_CLASS for X11 apps): the desktop file id,
+         * or its last dotted part, in any case. An exact id wins over a last part.
+         */
+        fun ofAppId(shortcuts: List<AppShortcut>, appId: String): AppShortcut? {
+            if (appId.isEmpty()) return null
+            return shortcuts.firstOrNull { it.app.id.equals(appId, ignoreCase = true) }
+                ?: shortcuts.firstOrNull { it.app.id.endsWith(".$appId", ignoreCase = true) }
+        }
+
         /** (container, app id) of a shortcut id, or null for ids that are not ours. */
         fun split(id: String): Pair<String, String>? {
             val slash = id.indexOf('/')

@@ -41,8 +41,10 @@ class AppCatalog(private val context: Context) {
     /** The icon of a shortcut, or of the app a window says it is (xdg_toplevel app_id). */
     fun bitmapFor(shortcutId: String): Bitmap? = BitmapFactory.decodeFile(iconFile(shortcutId).path)
 
-    fun bitmapForAppId(appId: String): Bitmap? =
-        shortcuts().firstOrNull { it.app.id == appId || it.app.id.endsWith(".$appId") }?.let { bitmapFor(it.id) }
+    fun bitmapForAppId(appId: String): Bitmap? = AppShortcut.ofAppId(shortcuts(), appId)?.let { bitmapFor(it.id) }
+
+    /** The Linux app a window of [appId] is, for the launcher: its entry's id, else the app_id itself. */
+    fun linuxAppOf(appId: String): String? = AppShortcut.ofAppId(shortcuts(), appId)?.id ?: appId.ifEmpty { null }
 
     fun iconFor(shortcut: AppShortcut): Icon =
         bitmapFor(shortcut.id)?.let { Icon.createWithBitmap(it) } ?: Icon.createWithBitmap(letterTile(shortcut.label))

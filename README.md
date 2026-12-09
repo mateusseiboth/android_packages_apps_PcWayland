@@ -57,14 +57,17 @@ touch are phase 3 (see "Not done yet").
 ### Windows
 
 1. A client makes an `xdg_toplevel` and commits without a buffer: the compositor answers with a
-   configure of 0x0 (the client picks its size) and, to a client that asks
-   (`zxdg_toplevel_decoration_v1`: Qt, xwayland-satellite), server-side decorations.
+   configure of 0x0 (the client picks its size) and, to a client with a decoration object
+   (`zxdg_toplevel_decoration_v1`: Qt, xwayland-satellite, Chromium and Electron), the mode it asks for:
+   server-side when it asks for it or for nothing, client-side when it asks for that (Electron's frameless
+   windows, such as VS Code's custom title bar, and Chromium without the system title bar).
 2. The first buffer after the ack maps the toplevel. Only now does Android hear of it
    (`NativeCompositor.onWindowMapped`): `WindowHub` starts a `WindowActivity` in a new task
    (`NEW_TASK | MULTIPLE_TASK | NEW_DOCUMENT`, `documentLaunchMode="always"`) with launch bounds of the
    client's size times the density, centered, plus Android's caption above it. A toplevel that had no
-   decoration object when it was first mapped draws its own title bar (GTK4 and libadwaita never bind
-   `zxdg_decoration_manager_v1`): it is *self-decorated* (`WindowInfo.isSelfDecorated`) and gets a
+   decoration object when it was first mapped, or had asked for client-side, draws its own title bar (GTK4
+   and libadwaita never bind `zxdg_decoration_manager_v1`): it is *self-decorated*
+   (`WindowInfo.isSelfDecorated`), so its own buttons are the only ones, and gets a
    `SelfDecoratedWindowActivity` instead, with no caption height in its launch bounds (see
    "Self-decorated windows"). A toplevel with a parent (`xdg_toplevel.set_parent`: dialogs, such as
    GTK's transient and modal windows) is started by its parent's Activity, on the parent's display
@@ -177,7 +180,12 @@ ShortcutManager takes a limited number of shortcuts per launcher activity (usual
 shortcuts are spread over `AppsActivity` and seven activity-aliases (`LinuxApps1`...`LinuxApps7`): about
 120 apps. Launcher3 hides all of PcWayland's own launcher activities; other launchers would show them,
 and `AppsActivity` is still a plain list of the Linux apps. Running windows show in the taskbar and
-Overview with their own title and icon. The list comes from pc-containerd (`list`, then `apps` and
+Overview with their own title and icon. Every window is a task of PcWayland's package, so the window's
+task intent carries its Linux app in `Intent.setIdentifier` (`org.lineageos.pcwayland.app:` and the
+shortcut id, matched from the Wayland app_id; the app_id itself when no entry matches). Launcher3's
+taskbar keys apps by it (`quickstep/.../taskbar/TaskbarApp.kt`): each Linux app gets its own running
+icon, a pinned Linux app lights up only for its own windows, and Close and Manage windows act on that
+app's windows only. The list comes from pc-containerd (`list`, then `apps` and
 `icon` for each container) and is published only when it changed.
 
 pc-containerd has no change signal, so the service looks again on its own thread
@@ -260,6 +268,29 @@ writer is never far ahead, and hands whole frames to `AudioPlayer`: an `AudioTra
 larger). A gap of 200 ms pauses the track (a silent source makes no underruns), 5 s of quiet release
 it, and new data starts it again (`core/AudioOut.kt`: format, frame cutting, idle policy).
 
+### Opening links and files
+
+The X11 bundle's `xdg-open` (`x11/xdg-open`, a shell script at `/run/pc-x11/bin/xdg-open`; pc-containerd
+also sets `BROWSER` to it, so the distro's xdg-utils and Python's `webbrowser` fall back to it) writes one
+line per request into the FIFO `/run/pc-wayland/open` (`/data/misc/pc-wayland/<user>/open`, made like
+`audio-out`): the caller's `$HOME`, a tab, then a URL or an absolute path with links resolved, at most
+4000 bytes (one atomic pipe write). `OpenRequests` reads it on its own thread; `core/OpenRequest.kt`
+parses each line:
+
+- `http`, `https` and `mailto` URLs open with `ACTION_VIEW` in Android's default app (the browser). Other
+  schemes are refused: the compositor runs as the system uid, which reaches components ordinary apps cannot.
+  A sign-in page a Linux app opens reaches the Android browser, and its redirect to `127.0.0.1` comes back to
+  the app (containers share Android's network).
+- A path (or `file://` URL) inside `/home/<user>`, the shared home, is Android's storage: the document
+  `primary:<path>` of `com.android.externalstorage.documents`. A folder opens in Files (DocumentsUI's
+  `ACTION_VIEW` of `vnd.android.document/directory`); a file opens in the app of its type, through
+  `OpenProvider`. The system uid may not grant URI permissions (`UriGrantsManagerService`), so that provider
+  is exported and serves only random tokens made for one request each (the last 64), read only, reading the
+  file through the storage provider. Paths outside the home are refused by the script.
+
+A failure (no app for it, a missing file) shows a toast. The script's exit codes follow xdg-utils: 2 for a
+missing file, 3 when the FIFO is missing, 4 when refused or nobody reads it for 5 s.
+
 ### System tray
 
 ```
@@ -317,7 +348,7 @@ and tries again every 5 s.
 | zxdg_output_manager_v1 | 3 |
 | wl_data_device_manager (clipboard; no drag and drop) | 3 |
 | xdg_wm_base | 6 |
-| zxdg_decoration_manager_v1 (always server side) | 1 |
+| zxdg_decoration_manager_v1 (the client's mode until mapped, then fixed) | 1 |
 | zwp_linux_dmabuf_v1 (with feedback) | 4 |
 | wp_presentation | 1 |
 | wp_viewporter | 1 |
@@ -378,7 +409,7 @@ socket that `system_app` can create and the container processes can connect to; 
 to `pc_containerd`'s socket; SurfaceFlinger (and the HWC and allocator) using the app's dmabuf and memfd
 fds (`fd use` on `system_app`, the client's `dmabuf_heap_device`/GPU buffer types and `appdomain_tmpfs`);
 `system_app` reading `/dev/dri/renderD*` attributes (for the main device number); `system_app` creating,
-reading and writing the `audio-out` FIFO there and the container processes writing it; the clipboard's pipes
+reading and writing the `audio-out` and `open` FIFOs there and the container processes writing them; the clipboard's pipes
 (fds passed over the socket: `fd use` and `fifo_file` read and write between `system_app` and the containers'
 processes) and `system_app` reading Android's clipboard in the background.
 
@@ -400,8 +431,16 @@ Clean places to add them:
 
 ## Limits
 
-- Launcher: about 120 Linux apps at most (eight holder activities times ShortcutManager's limit). The
-  taskbar groups running windows by package, so all Linux windows count as one running app there.
+- Launcher: about 120 Linux apps at most (eight holder activities times ShortcutManager's limit).
+- Decorations: the mode is fixed when a window is first mapped (the Activity, with or without a caption, is
+  chosen then); a later `set_mode` is answered with the mode it has. KDE's `org_kde_kwin_server_decoration`
+  is not offered: GTK 3 announces it only when a window is realized and drops it with the surface when the
+  window is hidden, so a window shown again would come back with no title bar at all. GTK 3 apps keep
+  drawing their own, as self-decorated windows.
+- xdg-open: programs that open links through GIO (`gtk_show_uri`, `g_app_info_launch_default_for_uri`)
+  look for a desktop file handling the scheme, so without a Linux browser they may not reach it.
+- Taskbar: a window's app is fixed when it opens. An app that changes its app_id after mapping keeps
+  the first one there.
 - Icons: PNG and SVG (drawn by `core/Svg.kt` and `SvgRenderer`: paths, basic shapes, groups,
   transforms, fill and stroke, opacity, linear and radial gradients). Group opacity is applied per
   shape, a radial gradient's focus is ignored, and `use`, clip paths, masks, filters, patterns and text
