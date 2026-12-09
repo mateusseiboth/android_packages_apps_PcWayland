@@ -53,6 +53,7 @@ public:
     Seat& seat() const { return *seat_; }
     Outputs& outputs() const { return *outputs_; }
     Tray& tray() const { return *tray_; }
+    Activation& activation() const { return *activation_; }
     Selection& selection() const { return *selection_; }
 
     int addSocketFd(int listeningFd);

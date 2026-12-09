@@ -129,9 +129,15 @@ public:
     void onMapped();
     void onUnmapped();
     void sendClose();
-    void setDecoration(wl_resource* decoration) { decoration_ = decoration; }
+    void setDecoration(wl_resource* decoration) {
+        decoration_ = decoration;
+        wantsClientSide_ = false;
+    }
     wl_resource* decoration() const { return decoration_; }
-    // Draws its own title bar: no decoration object (GTK4 and libadwaita bind none). Fixed once mapped.
+    // zxdg_toplevel_decoration_v1.set_mode/unset_mode: what the client prefers.
+    void setWantsClientSide(bool wantsClientSide) { wantsClientSide_ = wantsClientSide; }
+    // Draws its own title bar: no decoration object (GTK4 and libadwaita bind none), or it asked for
+    // client_side (Electron and Chromium without a system frame). Fixed once mapped.
     bool isSelfDecorated() const;
     void onXdgSurfaceDestroyed();
 
@@ -149,6 +155,7 @@ private:
     Size minSize_;
     Size maxSize_;
     wl_resource* decoration_ = nullptr;
+    bool wantsClientSide_ = false;
     wl_listener parentDestroyed_{};
 };
 

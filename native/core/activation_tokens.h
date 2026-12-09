@@ -14,6 +14,8 @@ public:
     explicit ActivationTokens(size_t capacity = 64);
 
     std::string issue();
+    // Keeps a token made elsewhere (Android's, for a notification's click) as if issue() had made it.
+    void add(std::string token);
     // True once for a token issue() returned and that is still kept.
     bool take(const std::string& token);
 

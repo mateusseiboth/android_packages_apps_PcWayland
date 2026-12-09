@@ -9,42 +9,47 @@ import android.graphics.Paint
 import android.graphics.drawable.Icon
 import android.os.ParcelFileDescriptor
 import org.lineageos.pcwayland.core.AppShortcut
-import org.lineageos.pcwayland.core.Json
-import org.lineageos.pcwayland.core.LinuxApp
+import org.lineageos.pcwayland.core.CatalogJson
+import org.lineageos.pcwayland.core.OpenWith
 import org.lineageos.pcwayland.core.Svg
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileInputStream
 
 /**
- * The Linux apps the launcher shows, as last read from pc-containerd, with their icons. Kept in the app's
- * files so launching and window icons work without asking the daemon again.
+ * The Linux apps as last read from pc-containerd, with their icons: the launcher entries, and the NoDisplay
+ * apps that only open files. Kept in the app's files so launching, window icons, "Open with" and uninstalling
+ * work without asking the daemon again (CatalogJson).
  */
 class AppCatalog(private val context: Context) {
     private val listFile get() = File(context.filesDir, "apps.json")
     private val iconDir get() = File(context.filesDir, "icons").apply { mkdirs() }
 
-    fun shortcuts(): List<AppShortcut> {
-        val entries = Json.parseOrNull(runCatching { listFile.readText() }.getOrDefault("")) as? List<*> ?: return emptyList()
-        return entries.mapNotNull { (it as? Map<*, *>)?.toShortcut() }
+    /** Every app that can run, launcher entries and NoDisplay ones. */
+    fun entries(): List<AppShortcut> = CatalogJson.read(runCatching { listFile.readText() }.getOrDefault(""))
+
+    /** The apps with a launcher entry. */
+    fun shortcuts(): List<AppShortcut> = entries().filter { !it.app.isHidden }
+
+    fun save(entries: List<AppShortcut>) {
+        listFile.writeText(CatalogJson.write(entries))
     }
 
-    fun save(shortcuts: List<AppShortcut>) {
-        val entries = shortcuts.map {
-            mapOf("id" to it.id, "label" to it.label, "container" to it.app.container, "app" to it.app.id, "argv" to it.app.argv)
-        }
-        listFile.writeText(Json.write(entries))
-    }
+    fun find(shortcutId: String): AppShortcut? = entries().firstOrNull { it.id == shortcutId }
 
-    fun find(shortcutId: String): AppShortcut? = shortcuts().firstOrNull { it.id == shortcutId }
+    /** The apps that open files of [mime], best first. */
+    fun handlersOf(mime: String): List<AppShortcut> = OpenWith.handlersOf(entries(), mime)
 
     /** The icon of a shortcut, or of the app a window says it is (xdg_toplevel app_id). */
     fun bitmapFor(shortcutId: String): Bitmap? = BitmapFactory.decodeFile(iconFile(shortcutId).path)
 
-    fun bitmapForAppId(appId: String): Bitmap? = AppShortcut.ofAppId(shortcuts(), appId)?.let { bitmapFor(it.id) }
+    fun bitmapForAppId(appId: String): Bitmap? = AppShortcut.ofAppId(entries(), appId)?.let { bitmapFor(it.id) }
 
     /** The Linux app a window of [appId] is, for the launcher: its entry's id, else the app_id itself. */
     fun linuxAppOf(appId: String): String? = AppShortcut.ofAppId(shortcuts(), appId)?.id ?: appId.ifEmpty { null }
+
+    /** The stored icon file of a shortcut (PNG), or null when there is none. */
+    fun iconFileOf(shortcutId: String): File? = iconFile(shortcutId).takeIf { it.exists() }
 
     fun iconFor(shortcut: AppShortcut): Icon =
         bitmapFor(shortcut.id)?.let { Icon.createWithBitmap(it) } ?: Icon.createWithBitmap(letterTile(shortcut.label))
@@ -74,19 +79,6 @@ class AppCatalog(private val context: Context) {
         val letter = label.trim().take(1).uppercase().ifEmpty { "?" }
         canvas.drawText(letter, size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2, paint)
         return bitmap
-    }
-
-    private fun Map<*, *>.toShortcut(): AppShortcut? {
-        val id = this["id"] as? String ?: return null
-        val app = LinuxApp(
-            this["container"] as? String ?: return null,
-            this["app"] as? String ?: return null,
-            this["label"] as? String ?: id,
-            (this["argv"] as? List<*>)?.filterIsInstance<String>().orEmpty(),
-            null,
-            false,
-        )
-        return AppShortcut(id, this["label"] as? String ?: id, app)
     }
 
     companion object {

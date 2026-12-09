@@ -10,8 +10,9 @@ libadwaita header bars). Nothing is composed into one big surface: each Wayland 
 ![Steam, an X11 app, running with the GPU through PcWayland.](docs/screenshots/01-steam-x11.png)
 
 Phase 2 of Linux apps. X11 apps run through xwayland-satellite, and the containers' sound plays on
-Android. The clipboard is shared with Android (text and pictures). Text input (IME), drag and drop and
-touch are phase 3 (see "Not done yet").
+Android. The clipboard is shared with Android (text and pictures). Touch screens, touchpad gestures and
+pens (pressure and tilt) reach Linux apps. Text input (IME) and drag and drop are phase 3 (see "Not done
+yet").
 
 ## Usage
 
@@ -154,15 +155,46 @@ feedback's main device is the GPU's render node.
 `WaylandView` turns MotionEvents into `wl_pointer` events (logical coordinates, hit-tested through the
 window's surfaces and their input regions), buttons (`BTN_LEFT`...`BTN_EXTRA`), wheel steps
 (`axis_value120`, 15 per notch), a touchpad's two-finger scroll (continuous `axis` in logical pixels,
-`axis_source` finger, `axis_stop` at the end) and frames. A touch screen finger acts as the left button for now.
+`axis_source` finger, `axis_stop` at the end) and frames.
 Key events send the kernel's scan code (evdev); the xkb keymap is built from Android's layout
 (`native/core/keymap.cc`: four levels per key from `KeyCharacterMap`, a fixed table for keys that type
-nothing) and compiled with the tree's libxkbcommon. Key repeats are the client's (`repeat_info`).
+nothing) and compiled with the tree's libxkbcommon. Key repeats are the client's (`repeat_info`), with Android's
+delay and rate (Settings > Keyboard: `key_repeat_timeout`, `key_repeat_delay`, `key_repeat_enabled`) as they are
+when the compositor starts; a change reaches the apps at the next login.
 A locked pointer (`zwp_locked_pointer_v1`) becomes Android pointer capture and relative motion.
 A cursor the client names (`wp_cursor_shape_manager_v1` 2, what GTK 4 and Qt 6 use) is Android's own pointer of
 that kind (`WaylandView.SHAPE_TYPES`: `PointerIcon.getSystemIcon`), so a Linux window shows the system pointer and
 follows the style chosen in Settings > System > Mouse (default, white, with tail). A client that draws its own
 cursor surface (`wl_pointer.set_cursor`, GTK 3 and older toolkits) still becomes a `PointerIcon` of its image.
+
+**Touch screen.** `InputDevices` tells the compositor whether Android has a touch screen
+(`SOURCE_TOUCHSCREEN`) and a stylus, at start and on every device change; the seat's capabilities
+gain `touch` only then. Fingers (`TOOL_TYPE_FINGER` on a touch screen) become `wl_touch`
+down/motion/up/frame with Android's pointer ids, every batched sample its own frame, in coordinates local
+to the surface each finger went down on (subsurfaces included, logical: window pixels over the density, as
+with fractional scale). `ACTION_CANCEL` and a window drag started by a finger send `wl_touch.cancel`. A
+client that bound no `wl_touch` gets the first finger as the pointer holding the left button, as before
+(`Seat::touchDown`). xwayland-satellite binds `wl_touch` once the seat has touch and passes it to
+Xwayland, so X11 apps get XInput 2 touch, and Xwayland's own pointer emulation for the others.
+
+**Touchpad gestures** (`zwp_pointer_gestures_v1` 3, `native/wl/gestures.cc`, `TouchpadGestures`):
+Android's `CLASSIFICATION_PINCH` becomes a pinch (2 fingers, the scale accumulated from
+`AXIS_GESTURE_PINCH_SCALE_FACTOR`, no rotation: Android gives none) and `CLASSIFICATION_MULTI_FINGER_SWIPE`
+a swipe (fingers from `AXIS_GESTURE_SWIPE_FINGER_COUNT`, deltas from the fake fingers' centre). Android's
+dispatcher sends multi-finger swipes only to trusted windows (the system's navigation gestures), so in
+practice they do not reach a Linux window. The two-finger scroll stays `wl_pointer.axis`; its start is
+also a hold (begin, then end cancelled once it scrolls), and the down and cancel Android sends when
+fingers land during a fling is a hold that ends at once: GTK stops its kinetic scrolling on it.
+
+**Pens** (`zwp_tablet_manager_v2` 1, `native/wl/tablet.cc`): while Android has a stylus, each tablet seat
+gets one tablet ("Android stylus") with two tools, the pen and the eraser (`TOOL_TYPE_ERASER`), each with
+pressure, tilt and distance. Hover (`ACTION_HOVER_*`) is proximity and motion, contact is down/up,
+`getPressure` is pressure (0 to 65535), `AXIS_TILT` and `AXIS_ORIENTATION` become tilt x/y in degrees
+(`core/StylusMapping.kt`), `AXIS_DISTANCE` over the device's range is distance, and the barrel buttons
+(`BUTTON_STYLUS_PRIMARY`/`SECONDARY`) are `BTN_STYLUS`/`BTN_STYLUS2`. Every batched sample is its own
+frame. A pen whose device reports no hover leaves proximity when lifted. A client without a tablet seat
+gets the pen as the pointer (contact is the left button, the barrel buttons right and middle). No pad:
+Android gives a pad's buttons as keys.
 
 ### Launcher entries
 
@@ -177,8 +209,9 @@ over a ContentProvider of our own because the launcher already reads, caches, pi
 with permissions the platform checks; nothing new crosses between the apps.
 
 ShortcutManager takes a limited number of shortcuts per launcher activity (usually 15), so the
-shortcuts are spread over `AppsActivity` and seven activity-aliases (`LinuxApps1`...`LinuxApps7`): about
-120 apps. Launcher3 hides all of PcWayland's own launcher activities; other launchers would show them,
+shortcuts are spread over `AppsActivity` and 39 activity-aliases (`LinuxApps1`...`LinuxApps39`): 600 apps.
+`ShortcutSync` finds the holders by asking the package manager for the package's launcher activities, so
+holding more takes only more aliases in the manifest. Launcher3 hides all of PcWayland's own launcher activities; other launchers would show them,
 and `AppsActivity` is still a plain list of the Linux apps. Running windows show in the taskbar and
 Overview with their own title and icon. Every window is a task of PcWayland's package, so the window's
 task intent carries its Linux app in `Intent.setIdentifier` (`org.lineageos.pcwayland.app:` and the
@@ -194,9 +227,59 @@ the running containers, for a container seen for the first time and once more ri
 stops (stopped containers cannot install anything, so their list is remembered). The launcher is
 touched only when the list of apps differs from the last one, and a container that could not be read
 keeps its entries. The app holds `UNLIMITED_SHORTCUTS_API_CALLS` (a signature permission) so these
-updates are not cut by ShortcutManager's daily limit for background apps. Launching asks pc-containerd to `exec` the app's argv (field codes already
-removed by the daemon; `core/DesktopExec.kt` parses the Exec line when there is no argv) with the
-Wayland environment (`core/Launch.kt`). Only apps the catalog knows run: no argv travels in an intent.
+updates are not cut by ShortcutManager's daily limit for background apps. Launching asks pc-containerd to `exec` the app's command in
+its `Path=` folder with the Wayland environment (`core/Launch.kt`): `core/DesktopExec.kt` fills the Exec
+template the daemon sends (`apps` version 2, `exec_args`: field codes kept) with the files to open, `%F`/`%U`
+as many words, `%f`/`%u` once per file, `%i`/`%c`/`%k` from the entry; with an older daemon it falls back to
+the argv without field codes. Only apps the catalog knows run: no argv travels in an intent.
+
+The catalog (`AppCatalog`, `core/CatalogJson.kt`) keeps every entry `apps` lists with `all`: the launcher
+entries and the `NoDisplay=true` ones, which have no entry but open files. A window is matched to its app by
+`StartupWMClass` first, then the desktop id, then its last dotted part (`core/ShortcutPlan.kt`).
+
+**What Launcher3 shows of an app.** Each shortcut's extras carry the app's container and id, its actions
+(`[Desktop Action]` ids and names), `Keywords`, `Categories` and whether a package installed it
+(`ShortcutSync.extrasOf`; Launcher3's `LinuxApps.kt` reads the same keys). Launcher3 then shows the actions
+as the app's jump list at the top of its menu (taskbar, All Apps, desktop), each opening through the
+`LaunchAction` alias of `LaunchActivity` (permission `ACCESS_SHORTCUTS`, as launchers hold); search also
+matches the keywords; the App Library puts the app in Linux apps and in the category its XDG categories name
+(Game, Office, Graphics, WebBrowser...). "App info" and "Uninstall" open PcWayland's screens (below).
+
+**Terminal apps.** An entry with `Terminal=true` (htop, vim, mc) is listed too and opens in a new Terminal tab:
+`LaunchActivity` starts PcTerminal's `RunActivity` (signature permission `org.lineageos.pcterminal.permission.RUN`)
+with the container, the argv and the folder; the tab closes when the program ends.
+
+### Uninstalling
+
+"Uninstall" in Launcher3's menu (and the drop target) opens `UninstallActivity`; "App info" opens
+`LinuxAppInfoActivity` (container, package, version, desktop entry, command, Open and Uninstall). Both find
+the package with a script run in the container with a pty (`core/LinuxPackages.kt`): `dpkg-query -S`,
+`rpm -qf` (then `dnf`, `zypper` or `rpm`), `pacman -Qoq` or `apk info --who-owns` on the desktop file; for
+Flatpak apps (`X-Flatpak`) `flatpak info`. After a confirmation naming the package, `Uninstaller` runs
+`apt-get remove -y`, `dnf remove -y`, `zypper --non-interactive remove`, `pacman -R --noconfirm` or
+`apk del` as root, or `flatpak uninstall -y --noninteractive --system` (root) / `--user` (the container's
+user, `FLATPAK_USER_DIR`), with `DEBIAN_FRONTEND=noninteractive`. The notification shows the package
+manager's last line while it works; a pty gives no exit status, so success is the package no longer owning
+the entry. The launcher is refreshed at once. Entries of the home (`source` `"user"`: Wine, hand-made) have
+no package and offer no Uninstall.
+
+### Open with Linux apps
+
+`OpenWithActivity` opens an Android file with a Linux app. Android's chooser reaches it through one
+activity-alias per major type (`OpenWithText`, `OpenWithImage`, `OpenWithAudio`, `OpenWithVideo`,
+`OpenWithApplication`, `OpenWithFont`, `OpenWithModel`, all disabled in the manifest): `ShortcutSync` turns on
+those whose type some Linux app declares in `MimeType=`. Files lists each Linux app on its own
+(`LinuxAppsProvider`, `content://org.lineageos.pcwayland.apps/handlers?type=`, permission `ACCESS_SHORTCUTS`)
+and names it in `EXTRA_SHORTCUT`. Otherwise the apps for the type (`core/OpenWith.kt`: the type itself, then
+`major/*`, then `text/plain` for any text) are offered in a list when there are several.
+
+The file reaches the app as a path of its container (`FileBridge`): a file of the user's storage
+(`/storage/emulated/<u>`, `/data/media/<u>`; from Android's storage provider's `primary:` document ids, a
+`file://` URI, or the `_data` column Files and MediaStore give) is already `/home/<user>/<path>`. Any other
+content URI (another volume, an app's own files) is copied through the storage provider into
+`.cache/pc-wayland/open/<random>/` of the storage first (copies older than a week are removed); the Linux app
+edits that copy. The sender must be able to read the URI itself (`ComponentCaller.checkContentUriPermission`),
+as this app reads any provider; a `file://` URI outside the storage is refused, never read.
 
 ### X11 apps
 
@@ -205,8 +288,9 @@ Xwayland rootless, acts as its window manager, and is a plain Wayland client of 
 X11 toplevel is an `xdg_toplevel` (title and `WM_CLASS` as title and app id), menus and tooltips are
 `xdg_popup`s, scaling goes through `wp_viewporter` and `wp_fractional_scale_v1`. It needs `xdg_wm_base`
 (2 or later), `wl_compositor` (4 or later), `wl_subcompositor`, `wl_shm` and `wp_viewporter`, and it
-passes `wl_seat`, `wl_output`, `zxdg_output_manager_v1`, `zwp_linux_dmabuf_v1` (Xwayland's glamor finds
-the GPU from the feedback's main device), relative pointer and pointer constraints on to Xwayland. It
+passes `wl_seat` (touch included), `wl_output`, `zxdg_output_manager_v1`, `zwp_linux_dmabuf_v1` (Xwayland's
+glamor finds the GPU from the feedback's main device), relative pointer, pointer constraints and
+`zwp_tablet_manager_v2` (pens) on to Xwayland. Pointer gestures stay with Wayland clients. It
 uses `zxdg_decoration_manager_v1` (server side here, so it draws no frame of its own) and
 `xdg_activation_v1`: an X11 window asking for focus raises its Android task
 (`WindowRequest.ACTIVATE`, `ActivityManager.AppTask.moveToFront`). Activation tokens are random, kept
@@ -217,7 +301,7 @@ between X11 apps, Wayland apps and Android.
 
 Optional protocols it can use that are not offered: `zwp_primary_selection_device_manager_v1` (the
 middle-click selection stays inside each app), `zxdg_exporter_v2` (xdg-foreign: windows of
-one app across clients), `zwp_tablet_manager_v2` (tablets) and `wp_linux_drm_syncobj_manager_v1`
+one app across clients) and `wp_linux_drm_syncobj_manager_v1`
 (explicit sync), and `wl_drm` (Mesa's old buffer protocol; Xwayland's glamor is expected to take the
 GPU from linux-dmabuf's feedback instead, and falls back to drawing in software when it cannot).
 
@@ -257,16 +341,38 @@ Android ClipboardManager ◄─► ClipboardSync ◄─JNI─► Selection (nati
 
 ### Audio
 
-Inside every container PipeWire's default sink writes raw PCM, **S16LE, 48000 Hz, stereo interleaved**,
-into the FIFO `/run/pc-wayland/audio-out` (`/data/misc/pc-wayland/<user>/audio-out` on Android, next to
-`wayland-0`). The service makes it once the folder exists (`mkfifo`, then `chmod 0666`: Android services
-run with umask 077 and container users are mapped uids) and replaces anything else found at that path.
-One thread (`AudioOut`) keeps the FIFO open for reading and writing (a writer may come and go without an
-end of file, and a writer never waits for a reader), shrinks the pipe to 16 KiB (about 85 ms) so a
-writer is never far ahead, and hands whole frames to `AudioPlayer`: an `AudioTrack` with
-`USAGE_MEDIA`/`CONTENT_TYPE_MUSIC`, low latency mode and a 60 ms buffer (or Android's minimum when
-larger). A gap of 200 ms pauses the track (a silent source makes no underruns), 5 s of quiet release
-it, and new data starts it again (`core/AudioOut.kt`: format, frame cutting, idle policy).
+Every container has its own pair of FIFOs in `/run/pc-wayland/audio` (`/data/misc/pc-wayland/<user>/audio` on
+Android, next to `wayland-0`): `<container>.out` and `<container>.in`. pc-containerd makes them (0666, owned by
+this app's uid) before the container's PipeWire starts, whose pipe modules would otherwise find nothing and load
+no sink (its README, "Session"), and removes them with the container. `AudioHub` looks at the folder every
+second and runs one `AudioOut` per `.out` and one `MicIn` per `.in`; a pipe that goes away stops.
+
+- **Playback.** The container's default sink (`android`) writes raw PCM, **S16LE, 48000 Hz, stereo
+  interleaved**. `AudioOut` keeps its FIFO open for reading and writing (a writer may come and go without an end
+  of file, and a writer never waits for a reader; `Fifos.open`), shrinks the pipe to 16 KiB (about 85 ms) so a
+  writer is never far ahead, and hands whole frames to its own `AudioPlayer`: an `AudioTrack` with
+  `USAGE_MEDIA`/`CONTENT_TYPE_MUSIC`, low latency mode and a 60 ms buffer (or Android's minimum when larger). One
+  track per container, so Android mixes two containers playing at once. A gap of 200 ms pauses the track (a
+  silent source makes no underruns), 5 s of quiet release it, and new data starts it again (`core/AudioOut.kt`:
+  format, frame cutting, idle policy). One track per PipeWire stream is not possible with a pipe sink: the
+  container's PipeWire mixes its own apps.
+- **Microphone.** The container's default source (`android-mic`) reads raw PCM, **S16LE, 48000 Hz, mono** from
+  `.in`. PipeWire's pipe source reads only while its stream runs, that is while a Linux app captures from it.
+  `MicIn` keeps 5 ms of silence in the (non-blocking, one page) FIFO while idle and looks every 100 ms: once the
+  source took it, it starts an `AudioRecord` (`MediaRecorder.AudioSource.MIC`, attributed to this app, which holds
+  `RECORD_AUDIO`; Android shows its microphone indicator) and writes 10 ms chunks; when the FIFO stays full for
+  300 ms the app stopped capturing, and the recording stops and what is left in the FIFO is dropped
+  (`core/AudioOut.kt`, `MicInFormat`). At most about 42 ms of sound wait in the pipe.
+
+### Android's settings
+
+`SettingsSync` sends pc-containerd's `settings` request (its PROTOCOL.md) when the service starts and whenever
+one changes: the language (`Locale.toLanguageTag` as glibc's `ll_CC`), the time zone (`ACTION_TIMEZONE_CHANGED`),
+dark mode (`Configuration.isNightModeActive`), the accent (`system_accent1_500`, which a theme overlay changes
+through a configuration change) and the pointer size (24 px times `Settings.System` `pointer_scale`, watched). It
+runs on its own thread, skips a send equal to the last one and tries again every 10 s while the daemon cannot be
+reached. The daemon writes them into the containers (`core/AndroidSettings.kt`; PcTerminal's README, "Android's
+settings").
 
 ### Opening links and files
 
@@ -326,13 +432,45 @@ missing file, 3 when the FIFO is missing, 4 when refused or nobody reads it for 
   the icons left of the status icons. Up to five show; passive ones and the rest are behind an arrow. An
   item that is only a menu, as libappindicator's (no `Activate`), opens its menu on a click.
 
+### Linux notifications
+
+```
+ container: app ──D-Bus──► pc-notifications ──bridge──► LinuxBridgeService ──► LinuxNotifications ──► NotificationManager
+            org.freedesktop.Notifications      /run/pc-wayland/bridge        (one channel per Linux app)
+            ◄── ActionInvoked, ActivationToken, NotificationClosed ◄── click, button, dismissal (NotificationActionReceiver)
+```
+
+- **pc-notifications** (`x11/pc-notifications`, in the X11 bundle; pc-containerd starts it with the
+  session, piece `notifications`) is the session bus's notification server (Desktop Notifications 1.2:
+  `Notify` with `replaces_id`, actions and the default action, `CloseNotification`, `GetCapabilities`:
+  actions, body, body-markup, icon-static, persistence; the signals `NotificationClosed`, `ActionInvoked`
+  and `ActivationToken`). It keeps each notification and its expiry: `expire_timeout` as given, critical
+  ones never, transient ones without a timeout after 8 s. It reads the hints `urgency`, `category`,
+  `desktop-entry`, `transient`, `resident`, `suppress-sound`, `value`, `image-data` (and the older
+  `image_data`, `icon_data`) and `image-path`, finds `app_icon` and `image-path` in the container's icon
+  themes and files (pc-tray's lookup, `x11/pc-tray/icon_files.cc`), and sends each one over the bridge
+  with its pictures as memfds. A server the distro started first (D-Bus activation) keeps the name until
+  it ends or gives it up; ours waits in the queue.
+- **The bridge** (`BRIDGE.md`): `/run/pc-wayland/bridge`, JSON lines and file descriptors, served by
+  `LinuxBridgeService` to the processes of this user's containers only (the peer's uid, then its
+  cgroup). Each service has its handler (`BridgeHandler`); notifications are the first.
+- **LinuxNotifications** posts them as this app, with the Linux app's name in the header
+  (`EXTRA_SUBSTITUTE_APP_NAME`): one channel per Linux app (named as its launcher entry, the `.desktop`'s
+  `Name`), in a group per container, high importance and blockable, so Settings, Do Not Disturb and the
+  person's choices apply as for an Android app. Buttons are the actions (three at most), the large picture
+  is the image, else the app's icon, else the launcher's. A click brings the app's newest window to the
+  front and sends the `default` action with an `xdg_activation_v1` token (`nativeAddActivationToken`), so
+  the app can raise the window it means; a dismissal closes it in the container. Another connection of the
+  container, or its end, clears what the last one showed: the server sends what is still open again.
+
 ### Processes and the socket
 
 The app runs as `android.uid.system` (pc-containerd only answers root and the system uid of each user),
 one process per Android user (HSUM: user 10 and up; nothing runs for the headless user 0).
 pc-containerd makes `/data/misc/pc-wayland/<user>` (owner: that user's system uid, 0711) and bind-mounts
 it as `/run/pc-wayland` in every container. The compositor puts `wayland-0` there with mode 0666, since
-container users are mapped uids (2147500000 + user * 100000 + n), and holds `wayland-0.lock`. Until the
+container users are mapped uids (2000000000 + user * 100000 + n), and holds `wayland-0.lock`. The bridge's
+socket (`bridge`, 0666), the FIFO `open` and the `audio` folder with each container's sound FIFOs are there too. Until the
 folder exists the service connects to pc-containerd (which makes the folder for the connecting user)
 and tries again every 5 s.
 
@@ -343,7 +481,7 @@ and tries again every 5 s.
 | wl_compositor | 6 |
 | wl_subcompositor | 1 |
 | wl_shm (ARGB8888, XRGB8888, ABGR8888, XBGR8888) | 1 |
-| wl_seat (pointer, keyboard) | 9 |
+| wl_seat (pointer, keyboard; touch with a touch screen) | 9 |
 | wl_output | 4 |
 | zxdg_output_manager_v1 | 3 |
 | wl_data_device_manager (clipboard; no drag and drop) | 3 |
@@ -355,6 +493,8 @@ and tries again every 5 s.
 | wp_fractional_scale_manager_v1 | 1 |
 | zwp_relative_pointer_manager_v1 | 1 |
 | zwp_pointer_constraints_v1 (locked; confined is accepted, never active) | 1 |
+| zwp_pointer_gestures_v1 (swipe, pinch, hold) | 3 |
+| zwp_tablet_manager_v2 (a tablet, pen and eraser, while Android has a stylus; no pad) | 1 |
 | xdg_activation_v1 (raises the window's task) | 1 |
 | pc_tray_manager_v1 (ours, for pc-tray) | 1 |
 
@@ -366,11 +506,11 @@ ours); the core protocol comes from `external/wayland`.
 | Path | What |
 | --- | --- |
 | `native/core` | Plain C++: regions, xdg configure/ack rules, popup positioning, scale math, keymap text, formats and modifiers, minigbm handle, dmabuf checks, shm copy damage, cursor pixels, socket, task queue |
-| `native/wl` | The Wayland server: surfaces and subsurfaces, xdg-shell, decorations, seat, outputs and friends, linux-dmabuf; `Scene` is what it asks of Android |
+| `native/wl` | The Wayland server: surfaces and subsurfaces, xdg-shell, decorations, seat (pointer, keyboard, touch), pointer gestures, tablets, outputs and friends, linux-dmabuf; `Scene` is what it asks of Android |
 | `native/android` | The `Scene` on Android (`Presenter`), buffer import, EGL formats, the compositor thread, JNI |
-| `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines, shortcut plan, app watch, key layouts, pointer mapping, launch bounds, window drags, SVG icons, audio format and idle policy |
-| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `SelfDecoratedWindowActivity`, `TaskBounds`, `TaskDrag`, `WaylandView`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `CompositorService`, `AudioOut`, `AudioPlayer`, `TrayHub`, `TrayService`, `ClipboardSync`, `ClipProvider` |
-| `x11/` | The X11 bundle every container gets (`build_bundle.sh`) with `pc-tray` and `pc-tray-x11`, the tray of the container's session |
+| `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines and templates, shortcut plan, catalog file, packages of Linux apps, open with, app watch, key layouts, pointer and stylus mapping, launch bounds, window drags, SVG icons, audio and microphone formats and idle policy, Android's settings for the containers, the bridge's messages and peers, Linux notifications |
+| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `SelfDecoratedWindowActivity`, `TaskBounds`, `TaskDrag`, `WaylandView`, `TouchpadGestures`, `InputDevices`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `OpenWithActivity`, `FileBridge`, `LinuxAppsProvider`, `LinuxAppInfoActivity`, `UninstallActivity`, `Uninstaller`, `CompositorService`, `AudioHub`, `AudioOut`, `AudioPlayer`, `MicIn`, `SettingsSync`, `TrayHub`, `TrayService`, `ClipboardSync`, `ClipProvider`, `LinuxBridgeService`, `BridgeConnection`, `BridgeHandler`, `PeerContainers`, `LinuxNotifications`, `NotificationActionReceiver`, `IconBitmaps` |
+| `x11/` | The X11 bundle every container gets (`build_bundle.sh`) with `pc-tray` and `pc-tray-x11`, the tray of the container's session, and `pc-notifications`, its notification server |
 
 ## Tests
 
@@ -409,7 +549,10 @@ socket that `system_app` can create and the container processes can connect to; 
 to `pc_containerd`'s socket; SurfaceFlinger (and the HWC and allocator) using the app's dmabuf and memfd
 fds (`fd use` on `system_app`, the client's `dmabuf_heap_device`/GPU buffer types and `appdomain_tmpfs`);
 `system_app` reading `/dev/dri/renderD*` attributes (for the main device number); `system_app` creating,
-reading and writing the `audio-out` and `open` FIFOs there and the container processes writing them; the clipboard's pipes
+reading and writing the `open` FIFO and the FIFOs of `audio/` there and the container processes writing and reading them;
+`system_app` recording audio;
+`system_app` creating the `bridge` socket there, the container processes connecting to it (`unix_stream_socket
+connectto`), `fd use` of their memfds, and `system_app` reading the cgroups' `cgroup.procs`; the clipboard's pipes
 (fds passed over the socket: `fd use` and `fifo_file` read and write between `system_app` and the containers'
 processes) and `system_app` reading Android's clipboard in the background.
 
@@ -421,17 +564,20 @@ Clean places to add them:
   `onCreateInputConnection` would feed it.
 - **Drag and drop**: `native/wl/selection.cc` serves the clipboard; `start_drag` cancels its source. The
   primary selection (`zwp_primary_selection_device_manager_v1`) would sit next to it.
-- **Audio input** (microphone) and per-app volume: only one output stream, the containers' default sink.
-- **Touch** (`wl_touch`), tablets, pointer gestures, `zwp_confined_pointer_v1` activation,
+- **Per-app volume**: each container is one Android stream; its apps mix in its PipeWire.
+- Touch shape and orientation (`wl_touch` 6), pinch rotation, tablet pads, `zwp_confined_pointer_v1` activation,
   `linux-drm-syncobj-v1` (explicit sync), multi-plane
   (YUV) dmabufs, `wl_surface` buffer transforms other than normal.
-- **Sound from Steam games**: a game installed through Steam played no sound on a PC. Steam's runtime
-  (pressure-vessel, Proton) may not reach the containers' default sink that feeds the audio FIFO;
-  to check what it opens and route it there.
+- **Sound from Steam games**: a game installed through Steam played no sound on a PC. Not reproduced yet;
+  what to check on the device is in PcTerminal's README (Limits): most likely a 32-bit game without the distro's
+  32-bit PulseAudio or PipeWire ALSA libraries, which then falls back to ALSA hardware the container cannot open.
 
 ## Limits
 
-- Launcher: about 120 Linux apps at most (eight holder activities times ShortcutManager's limit).
+- Launcher: 600 Linux apps at most (40 holder activities times ShortcutManager's limit); 8 actions per app.
+- Open with: Android's chooser shows one "Linux app" entry per type (a list then asks which app); a copied
+  file goes back to Android only where the Linux app saves it. Subclasses of MIME types are not followed,
+  except plain text for any text type.
 - Decorations: the mode is fixed when a window is first mapped (the Activity, with or without a caption, is
   chosen then); a later `set_mode` is answered with the mode it has. KDE's `org_kde_kwin_server_decoration`
   is not offered: GTK 3 announces it only when a window is realized and drops it with the surface when the
@@ -451,8 +597,9 @@ Clean places to add them:
   keeps Android's caption. A maximized window is one whose bounds equal the display without its bars
   as the app computes them.
 - Only one output (the default display); a window that moves to another display keeps its scale.
-- Audio: one FIFO for every container of the user. Two containers playing at once interleave their
-  writes instead of mixing; the stream format is fixed (S16LE, 48 kHz, stereo).
+- Audio: the stream formats are fixed (playback S16LE, 48 kHz, stereo; microphone S16LE, 48 kHz, mono). The
+  microphone starts up to 100 ms after an app begins to capture (its first samples are silence) and keeps
+  recording about 300 ms after it ends.
 - Needs a device to validate: dmabuf import through minigbm on real GPUs (AMD, Intel, virtio-gpu),
   SurfaceFlinger and HWC with imported buffers, pointer capture, the caption close flow, keyboard layouts,
   X11 apps through xwayland-satellite, the audio FIFO and its latency, the system tray.
@@ -485,8 +632,8 @@ Built on the work of these projects, with thanks:
 - freedesktop.org's [System Tray](https://specifications.freedesktop.org/systemtray-spec/) and
   [XEMBED](https://specifications.freedesktop.org/xembed-spec/) specifications, which pc-tray-x11 implements
   (no code taken), and [XCB](https://xcb.freedesktop.org/), MIT/X11 license, the library it uses.
-- [PipeWire](https://pipewire.org), MIT license: the audio inside the containers that writes the
-  audio-out FIFO.
+- [PipeWire](https://pipewire.org), MIT license: the audio inside the containers that writes and reads the
+  sound FIFOs.
 - [minigbm](https://chromium.googlesource.com/chromiumos/platform/minigbm/) (ChromiumOS), the gralloc
   whose handle layout the dmabuf import follows.
 - [Android Open Source Project](https://source.android.com/) and [LineageOS](https://lineageos.org/):

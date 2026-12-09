@@ -13,6 +13,9 @@ class WaylandApp : Application() {
     lateinit var clipboard: ClipboardSync
         private set
 
+    /** The containers' notifications (a service of the bridge, which CompositorService serves). */
+    val notifications by lazy { LinuxNotifications(this) }
+
     override fun onCreate() {
         super.onCreate()
         windows = WindowHub(this)
@@ -20,6 +23,7 @@ class WaylandApp : Application() {
         clipboard = ClipboardSync(this)
         NativeCompositor.listener = windows
         NativeCompositor.trayListener = TrayHub
+        InputDevices.watch(this)
         if (CompositorService.isForThisUser()) startService(Intent(this, CompositorService::class.java))
     }
 

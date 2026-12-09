@@ -1,7 +1,5 @@
 package org.lineageos.pcwayland
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.DeadObjectException
 import android.os.Handler
@@ -12,9 +10,6 @@ import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
 import android.util.Log
-import org.lineageos.pcwayland.core.Svg
-import org.lineageos.pcwayland.core.TrayIcon
-import org.lineageos.pcwayland.core.TrayIconFormat
 import org.lineageos.pcwayland.core.TrayItem
 import org.lineageos.pcwayland.core.TrayMenuEntry
 
@@ -26,7 +21,6 @@ import org.lineageos.pcwayland.core.TrayMenuEntry
 object TrayHub : NativeCompositor.TrayListener {
     private const val TAG = "PcWaylandTray"
     private const val ICON_PX = 48
-    private const val MAX_DECODE_PX = 512
 
     // One message carries every item: together they stay well under what a one-way binder call takes,
     // whatever the containers send.
@@ -121,7 +115,7 @@ object TrayHub : NativeCompositor.TrayListener {
         putString(TrayContract.KEY_TOOLTIP, item.tooltip)
         putInt(TrayContract.KEY_STATUS, item.status.code)
         putBoolean(TrayContract.KEY_IS_MENU, item.isMenu)
-        putParcelable(TrayContract.KEY_ICON, iconOf(item.icon))
+        putParcelable(TrayContract.KEY_ICON, IconBitmaps.decode(item.icon, ICON_PX))
         putParcelableArrayList(TrayContract.KEY_MENU, menuOf(item.menu))
     }
 
@@ -134,55 +128,6 @@ object TrayHub : NativeCompositor.TrayListener {
                 putParcelableArrayList(TrayContract.KEY_CHILDREN, menuOf(entry.children))
             }
         }
-
-    private val DECODERS: Map<TrayIconFormat, (TrayIcon) -> Bitmap?> = mapOf(
-        TrayIconFormat.Png to ::decodeRaster,
-        TrayIconFormat.Svg to { icon -> Svg.parse(icon.bytes.decodeToString())?.let { SvgRenderer.render(it, ICON_PX) } },
-        TrayIconFormat.Argb32 to ::decodePixels,
-    )
-
-    private fun iconOf(icon: TrayIcon): Bitmap? {
-        val decode = DECODERS[icon.format] ?: return null
-        val bitmap = try {
-            decode(icon)
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "tray icon not decoded: ${e.javaClass.simpleName}")
-            null
-        } ?: return null
-        return scaleDown(bitmap)
-    }
-
-    // A small PNG can say it is huge: read the size first and sample it down.
-    private fun decodeRaster(icon: TrayIcon): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(icon.bytes, 0, icon.bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_DECODE_PX) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeByteArray(icon.bytes, 0, icon.bytes.size, options)
-    }
-
-    // StatusNotifierItem's IconPixmap: ARGB32 in network byte order.
-    private fun decodePixels(icon: TrayIcon): Bitmap? {
-        val count = icon.width * icon.height
-        if (count <= 0 || icon.bytes.size != count * 4) return null
-        val colors = IntArray(count) { i ->
-            val b = i * 4
-            (icon.bytes[b].toInt() and 0xff shl 24) or (icon.bytes[b + 1].toInt() and 0xff shl 16) or
-                (icon.bytes[b + 2].toInt() and 0xff shl 8) or (icon.bytes[b + 3].toInt() and 0xff)
-        }
-        return Bitmap.createBitmap(colors, icon.width, icon.height, Bitmap.Config.ARGB_8888)
-    }
-
-    private fun scaleDown(bitmap: Bitmap): Bitmap {
-        val side = maxOf(bitmap.width, bitmap.height)
-        if (side <= ICON_PX) return bitmap
-        val scale = ICON_PX.toFloat() / side
-        val width = maxOf(1, (bitmap.width * scale).toInt())
-        val height = maxOf(1, (bitmap.height * scale).toInt())
-        return Bitmap.createScaledBitmap(bitmap, width, height, true)
-    }
 }
 
 /**

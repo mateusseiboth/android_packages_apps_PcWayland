@@ -10,7 +10,7 @@ override CXXFLAGS += -I$(OUT) -I../pc-tray $(shell pkg-config --cflags $(PKGS))
 LIBS := $(shell pkg-config --libs $(PKGS))
 SOURCES := $(wildcard *.cc) ../pc-tray/compositor.cc
 
-$(OUT)/pc-tray-x11: $(SOURCES) $(wildcard *.h) ../pc-tray/compositor.h $(OUT)/pc-tray-v1-client-protocol.h $(OUT)/pc-tray-v1-protocol.o
+$(OUT)/pc-tray-x11: $(SOURCES) $(wildcard *.h) ../pc-tray/compositor.h ../pc-tray/sealed_fd.h $(OUT)/pc-tray-v1-client-protocol.h $(OUT)/pc-tray-v1-protocol.o
 	$(CXX) $(CXXFLAGS) -o $@ $(SOURCES) $(OUT)/pc-tray-v1-protocol.o $(LIBS)
 
 include ../pc-tray/protocol.mk

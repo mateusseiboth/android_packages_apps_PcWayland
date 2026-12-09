@@ -148,7 +148,7 @@ static void focusAndStatesReachTheConfigure() {
     CHECK(!hasState(w->configures.back(), XDG_TOPLEVEL_STATE_MAXIMIZED));
 }
 
-static void decorationsAreAlwaysServerSide() {
+static void decorationsFollowTheClientUntilShown() {
     FakeScene scene;
     pcwl::Server server(scene, {});
     TestClient client(server);
@@ -159,11 +159,20 @@ static void decorationsAreAlwaysServerSide() {
             static_cast<ClientWindow*>(d)->decorationModes.push_back(mode);
         }};
     zxdg_toplevel_decoration_v1_add_listener(decoration, &kDecoration, w);
+    client.roundtrip();
+    CHECK_EQ(w->decorationModes.back(), uint32_t(ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE));
+    // Electron's frameless windows ask for client_side: they get no caption.
     zxdg_toplevel_decoration_v1_set_mode(decoration, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
     client.roundtrip();
     CHECK_EQ(w->decorationModes.size(), size_t(2));
-    CHECK_EQ(w->decorationModes.back(), uint32_t(ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE));
+    CHECK_EQ(w->decorationModes.back(), uint32_t(ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE));
     CHECK(w->configures.size() >= 2);
+    client.show(w, 100, 100);
+    CHECK(scene.mapped.at(lastWindow(scene)).isSelfDecorated);
+    // Shown: the Activity is chosen, so a later request gets the mode it has.
+    zxdg_toplevel_decoration_v1_set_mode(decoration, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+    client.roundtrip();
+    CHECK_EQ(w->decorationModes.back(), uint32_t(ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE));
 }
 
 static void theCloseButtonAsksTheClient() {
@@ -247,7 +256,7 @@ int main() {
     RUN(theDensityScalesSizesAndAnnouncesTheScale);
     RUN(frameCallbacksWaitForTheLatch);
     RUN(focusAndStatesReachTheConfigure);
-    RUN(decorationsAreAlwaysServerSide);
+    RUN(decorationsFollowTheClientUntilShown);
     RUN(theCloseButtonAsksTheClient);
     RUN(titleChangesReachTheWindow);
     RUN(aNullBufferUnmapsAndDestroyEndsTheWindow);

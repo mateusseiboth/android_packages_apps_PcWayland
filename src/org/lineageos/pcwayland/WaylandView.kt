@@ -10,10 +10,13 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import kotlin.math.roundToInt
 import org.lineageos.pcwayland.core.PointerMapping
+import org.lineageos.pcwayland.core.StylusMapping
 
 /**
  * The content of a Linux window. Its SurfaceView layer is the parent of the compositor's layers (one
- * per Wayland surface); mouse and touch input on it become wl_pointer events.
+ * per Wayland surface). Mouse and touchpad input become wl_pointer events and touchpad gestures
+ * zwp_pointer_gestures_v1 ones; touch screen fingers become wl_touch events and pens tablet tool events
+ * (the compositor turns both into the pointer for a client that does not take them).
  */
 @SuppressLint("ViewConstructor")
 class WaylandView(context: Context, private val window: Int) : SurfaceView(context), SurfaceHolder.Callback {
@@ -24,6 +27,11 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     private var rawX = 0f
     private var rawY = 0f
     private var drag: TaskDrag? = null
+    // Touch screen fingers down (pointer ids) and the pen: a client's move or resize may start from them.
+    private val fingers = mutableSetOf<Int>()
+    private var isPenDown = false
+    private var penTool = StylusMapping.TOOL_PEN
+    private val gestures = TouchpadGestures(window)
 
     init {
         // Above the Activity's own window: nothing of the window is drawn over the client's pixels.
@@ -31,6 +39,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         holder.addCallback(this)
         isFocusable = true
         isFocusableInTouchMode = true
+        InputDevices.watch(context.applicationContext)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -46,6 +55,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (!event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) return super.onGenericMotionEvent(event)
         rememberPointer(event)
+        if (isPen(event)) return onPenHover(event)
         val handlers = mapOf(
             MotionEvent.ACTION_HOVER_MOVE to ::onMove,
             MotionEvent.ACTION_HOVER_ENTER to ::onMove,
@@ -62,17 +72,20 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         rememberPointer(event)
-        if (event.classification == MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE) return onFingerScroll(event)
+        val touchpadGesture = mapOf(
+            MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE to ::onFingerScroll,
+            MotionEvent.CLASSIFICATION_PINCH to gestures::onPinch,
+            MotionEvent.CLASSIFICATION_MULTI_FINGER_SWIPE to gestures::onSwipe,
+        )[event.classification]
+        if (touchpadGesture != null) return touchpadGesture(event)
         drag?.let { return onDrag(it, event) }
-        onMove(event)
+        if (isPen(event)) return onPenTouch(event)
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            onMove(event)
             onButtons(event)
             return true
         }
-        // A finger on a touch screen acts as the primary button (wl_touch comes in a later phase).
-        val pressed = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
-        sendButtons(if (pressed) PointerMapping.PRIMARY else 0, event.eventTime)
-        return true
+        return onFingers(event)
     }
 
     /** Pointer capture (a client locked the pointer): only relative motion and buttons arrive. */
@@ -120,7 +133,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
      * task follows the pointer until the button is released. Only while a button is held.
      */
     fun startDrag(edges: Int, task: TaskBounds) {
-        if (buttons == 0) return
+        if (buttons == 0 && fingers.isEmpty() && !isPenDown) return
         drag = TaskDrag(task, edges, rawX, rawY, resources.displayMetrics.density)
     }
 
@@ -131,17 +144,128 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         step(event.rawX, event.rawY)
         if (event.actionMasked !in DRAG_ENDS) return true
         drag = null
-        sendButtons(0, event.eventTime)
+        releaseAll(event.eventTime)
         return true
+    }
+
+    // What held the drag lets go: the client never saw its release, the window moved instead.
+    private fun releaseAll(timeMs: Long) {
+        sendButtons(0, timeMs)
+        if (fingers.isNotEmpty()) sendTouch(TOUCH_CANCEL, 0, 0f, 0f, timeMs)
+        fingers.clear()
+        if (isPenDown) NativeCompositor.nativeToolOut(window, penTool, timeMs)
+        isPenDown = false
+    }
+
+    // Touch screen fingers, each its own wl_touch point; a frame ends every sample.
+    private fun onFingers(event: MotionEvent): Boolean {
+        val steps = mapOf<Int, (MotionEvent) -> Unit>(
+            MotionEvent.ACTION_DOWN to ::onFingerDown,
+            MotionEvent.ACTION_POINTER_DOWN to ::onFingerDown,
+            MotionEvent.ACTION_MOVE to ::onFingersMove,
+            MotionEvent.ACTION_POINTER_UP to ::onFingerUp,
+            MotionEvent.ACTION_UP to ::onFingerUp,
+            MotionEvent.ACTION_CANCEL to ::onFingersCancel,
+        )
+        steps[event.actionMasked]?.invoke(event)
+        return true
+    }
+
+    private fun onFingerDown(event: MotionEvent) {
+        val index = event.actionIndex
+        val id = event.getPointerId(index)
+        fingers += id
+        sendTouch(TOUCH_DOWN, id, event.getX(index), event.getY(index), event.eventTime)
+        sendTouch(TOUCH_FRAME, 0, 0f, 0f, event.eventTime)
+    }
+
+    private fun onFingersMove(event: MotionEvent) {
+        val pointers = 0 until event.pointerCount
+        for (h in 0 until event.historySize) {
+            val time = event.getHistoricalEventTime(h)
+            for (i in pointers) sendTouch(TOUCH_MOTION, event.getPointerId(i), event.getHistoricalX(i, h), event.getHistoricalY(i, h), time)
+            sendTouch(TOUCH_FRAME, 0, 0f, 0f, time)
+        }
+        for (i in pointers) sendTouch(TOUCH_MOTION, event.getPointerId(i), event.getX(i), event.getY(i), event.eventTime)
+        sendTouch(TOUCH_FRAME, 0, 0f, 0f, event.eventTime)
+    }
+
+    private fun onFingerUp(event: MotionEvent) {
+        val id = event.getPointerId(event.actionIndex)
+        fingers -= id
+        sendTouch(TOUCH_UP, id, 0f, 0f, event.eventTime)
+        sendTouch(TOUCH_FRAME, 0, 0f, 0f, event.eventTime)
+    }
+
+    private fun onFingersCancel(event: MotionEvent) {
+        fingers.clear()
+        sendTouch(TOUCH_CANCEL, 0, 0f, 0f, event.eventTime)
+    }
+
+    private fun sendTouch(action: Int, id: Int, x: Float, y: Float, timeMs: Long) =
+        NativeCompositor.nativeTouch(window, action, id, x, y, timeMs)
+
+    private fun isPen(event: MotionEvent) = event.getToolType(0) in PEN_TOOLS
+
+    // The pen in contact: down until the release, which leaves it hovering when the device sees hover
+    // (AXIS_DISTANCE), else out of proximity.
+    private fun onPenTouch(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_CANCEL) return onPenOut(event)
+        val isDown = action != MotionEvent.ACTION_UP
+        isPenDown = isDown
+        sendPen(event, isDown)
+        val hasHover = event.device?.getMotionRange(MotionEvent.AXIS_DISTANCE, event.source) != null
+        if (!isDown && !hasHover) onPenOut(event)
+        return true
+    }
+
+    private fun onPenHover(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) return onPenOut(event)
+        sendPen(event, isDown = false)
+        return true
+    }
+
+    private fun onPenOut(event: MotionEvent): Boolean {
+        isPenDown = false
+        NativeCompositor.nativeToolOut(window, penTool, event.eventTime)
+        return true
+    }
+
+    // Every batched sample: a drawing app wants the whole stroke.
+    private fun sendPen(event: MotionEvent, isDown: Boolean) {
+        val tool = PEN_TOOLS.getValue(event.getToolType(0))
+        if (tool != penTool) NativeCompositor.nativeToolOut(window, penTool, event.eventTime)
+        penTool = tool
+        val buttons = StylusMapping.buttons(event.buttonState)
+        val maxDistance = event.device?.getMotionRange(MotionEvent.AXIS_DISTANCE, event.source)?.max
+        for (h in 0 until event.historySize) {
+            val tilt = StylusMapping.tilt(event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, h), event.getHistoricalOrientation(h))
+            val distance = StylusMapping.distance(event.getHistoricalAxisValue(MotionEvent.AXIS_DISTANCE, h), maxDistance)
+            NativeCompositor.nativeTool(
+                window, tool, event.getHistoricalX(h), event.getHistoricalY(h), isDown, event.getHistoricalPressure(h),
+                distance, tilt.x.toFloat(), tilt.y.toFloat(), buttons, event.getHistoricalEventTime(h),
+            )
+        }
+        val tilt = StylusMapping.tilt(event.getAxisValue(MotionEvent.AXIS_TILT), event.orientation)
+        val distance = StylusMapping.distance(event.getAxisValue(MotionEvent.AXIS_DISTANCE), maxDistance)
+        NativeCompositor.nativeTool(
+            window, tool, event.x, event.y, isDown, event.pressure, distance, tilt.x.toFloat(), tilt.y.toFloat(),
+            buttons, event.eventTime,
+        )
     }
 
     // A touchpad's two-finger scroll arrives as a fake finger (down, moves, up) classified as a swipe,
     // with the distance in the scroll axes. It moves no pointer and presses no button; the end is the
-    // release (or cancel) of that finger.
+    // release (or cancel) of that finger. Fingers landing on the touchpad during a fling come as a down
+    // and a cancel with no move: the down is a hold, which stops the client's kinetic scrolling.
     private fun onFingerScroll(event: MotionEvent): Boolean {
         val ends = event.actionMasked in DRAG_ENDS
         val scrolls = event.actionMasked == MotionEvent.ACTION_MOVE
         val density = resources.displayMetrics.density
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) gestures.holdBegin(event.eventTime)
+        if (scrolls) gestures.holdEnd(event.eventTime, isCancelled = true)
+        if (ends) gestures.holdEnd(event.eventTime, isCancelled = false)
         if (scrolls) sendFingerScroll(event, density)
         if (ends) sendFingerStop(event.eventTime)
         return true
@@ -211,6 +335,17 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         private const val AXIS_SOURCE_WHEEL = 0
         private const val AXIS_SOURCE_FINGER = 1
         private val DRAG_ENDS = setOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)
+        private val PEN_TOOLS = mapOf(
+            MotionEvent.TOOL_TYPE_STYLUS to StylusMapping.TOOL_PEN,
+            MotionEvent.TOOL_TYPE_ERASER to StylusMapping.TOOL_ERASER,
+        )
+
+        // The native side's kTouchActions.
+        private const val TOUCH_DOWN = 0
+        private const val TOUCH_MOTION = 1
+        private const val TOUCH_UP = 2
+        private const val TOUCH_FRAME = 3
+        private const val TOUCH_CANCEL = 4
 
         // wp_cursor_shape_device_v1.shape (1 default ... 36 all_resize) to Android's pointer of that kind.
         private val SHAPE_TYPES = mapOf(

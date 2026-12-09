@@ -1,51 +1,91 @@
 package org.lineageos.pcwayland
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
+import org.lineageos.pcwayland.core.AppShortcut
 import org.lineageos.pcwayland.core.DaemonResult
+import org.lineageos.pcwayland.core.DesktopExec
 import org.lineageos.pcwayland.core.Launch
 
 /**
  * What a Linux app's launcher entry opens: asks pc-containerd to run the app and goes away. The app's
- * window then comes back from the compositor as its own WindowActivity.
+ * window then comes back from the compositor as its own WindowActivity. Through the LaunchAction alias
+ * (only launchers may start it), Launcher3's jump list opens one of the app's actions.
  */
 class LaunchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val id = intent.getStringExtra(EXTRA_SHORTCUT)
+        val action = intent.getStringExtra(EXTRA_ACTION)
         finish()
-        if (id != null) launch(applicationContext, id)
+        if (id != null) launch(applicationContext, id, action)
     }
 
     companion object {
-        private const val EXTRA_SHORTCUT = "org.lineageos.pcwayland.extra.SHORTCUT"
+        const val EXTRA_SHORTCUT = "org.lineageos.pcwayland.extra.SHORTCUT"
+        const val EXTRA_ACTION = "org.lineageos.pcwayland.extra.ACTION"
+
+        // PcTerminal runs a Linux app made for a terminal in a new tab (its MainActivity, RunActivity).
+        private const val TERMINAL_PACKAGE = "org.lineageos.pcterminal"
+        private const val TERMINAL_RUN = "org.lineageos.pcterminal.RunActivity"
+        private const val ACTION_RUN = "org.lineageos.pcterminal.action.RUN"
+        private const val EXTRA_CONTAINER = "org.lineageos.pcterminal.extra.CONTAINER"
+        private const val EXTRA_ARGV = "org.lineageos.pcterminal.extra.ARGV"
+        private const val EXTRA_CWD = "org.lineageos.pcterminal.extra.CWD"
 
         fun intentFor(context: Context, shortcutId: String): Intent =
             Intent(context, LaunchActivity::class.java)
                 .setAction(Intent.ACTION_VIEW)
                 .putExtra(EXTRA_SHORTCUT, shortcutId)
 
-        /** Runs the app of [shortcutId] (only apps the catalog knows: never an argv from an intent). */
-        fun launch(context: Context, shortcutId: String) {
+        /**
+         * Runs the app of [shortcutId] (only apps the catalog knows: never an argv from an intent), or its
+         * action [actionId], with [files] (paths inside its container) in place of its Exec field codes.
+         */
+        fun launch(context: Context, shortcutId: String, actionId: String? = null, files: List<String> = emptyList()) {
             val shortcut = AppCatalog(context).find(shortcutId) ?: return
+            val commands = DesktopExec.commandsOf(shortcut.app, actionId, files)
+            if (commands.isEmpty()) return toast(context, context.getString(R.string.launch_failed, shortcut.label))
+            if (shortcut.app.isTerminal) return commands.forEach { openInTerminal(context, shortcut, it) }
+            Thread { commands.forEach { run(context, shortcut, it) } }.start()
+        }
+
+        private fun run(context: Context, shortcut: AppShortcut, argv: List<String>) {
             val app = context.applicationContext as WaylandApp
-            Thread {
-                val result = DaemonConnection.withClient { client ->
-                    // Connecting makes pc-containerd create the socket folder: serve before the app connects.
-                    if (!app.ensureCompositor()) return@withClient null
-                    client.exec(shortcut.app.container, shortcut.app.argv, Launch.environment())
-                }
-                if (result is DaemonResult.Ok) return@Thread
-                val message = when {
-                    result == null && !app.ensureCompositor() -> context.getString(R.string.windows_unavailable)
-                    result == null -> context.getString(R.string.daemon_unreachable)
-                    else -> context.getString(R.string.launch_failed, shortcut.label)
-                }
-                context.mainExecutor.execute { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
-            }.start()
+            val result = DaemonConnection.withClient { client ->
+                // Connecting makes pc-containerd create the socket folder: serve before the app connects.
+                if (!app.ensureCompositor()) return@withClient null
+                client.exec(shortcut.app.container, argv, Launch.environment(), shortcut.app.workDir)
+            }
+            if (result is DaemonResult.Ok) return
+            val message = when {
+                result == null && !app.ensureCompositor() -> context.getString(R.string.windows_unavailable)
+                result == null -> context.getString(R.string.daemon_unreachable)
+                else -> context.getString(R.string.launch_failed, shortcut.label)
+            }
+            toast(context, message)
+        }
+
+        private fun openInTerminal(context: Context, shortcut: AppShortcut, argv: List<String>) {
+            val intent = Intent(ACTION_RUN)
+                .setClassName(TERMINAL_PACKAGE, TERMINAL_RUN)
+                .putExtra(EXTRA_CONTAINER, shortcut.app.container)
+                .putExtra(EXTRA_ARGV, argv.toTypedArray())
+                .putExtra(EXTRA_CWD, shortcut.app.workDir)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                context.startActivity(intent)
+            } catch (e: ActivityNotFoundException) {
+                toast(context, context.getString(R.string.launch_failed, shortcut.label))
+            }
+        }
+
+        private fun toast(context: Context, message: String) {
+            context.mainExecutor.execute { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
         }
     }
 }

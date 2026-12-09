@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <utility>
 
 namespace pcwl {
 
@@ -15,9 +16,13 @@ std::string ActivationTokens::issue() {
     char text[33];
     std::snprintf(text, sizeof text, "%016llx%016llx", static_cast<unsigned long long>(random_()),
                   static_cast<unsigned long long>(random_()));
-    tokens_.emplace_back(text);
+    add(text);
+    return text;
+}
+
+void ActivationTokens::add(std::string token) {
+    tokens_.push_back(std::move(token));
     if (tokens_.size() > capacity_) tokens_.pop_front();
-    return tokens_.back();
 }
 
 bool ActivationTokens::take(const std::string& token) {

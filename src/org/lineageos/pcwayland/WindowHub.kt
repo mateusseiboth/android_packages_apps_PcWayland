@@ -37,6 +37,13 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
 
     fun recordOf(window: Int): Record? = records[window]
 
+    /** Brings the newest shown window whose app_id [isOfApp] to the front; false when there is none. */
+    fun activateNewest(isOfApp: (String) -> Boolean): Boolean {
+        val activity = records.values.reversed().firstOrNull { it.activity != null && isOfApp(it.appId) }?.activity ?: return false
+        activity.onClientRequest(WindowRequest.ACTIVATE)
+        return true
+    }
+
     fun attach(window: Int, activity: WindowActivity) {
         records[window]?.activity = activity
     }

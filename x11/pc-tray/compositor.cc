@@ -1,8 +1,6 @@
 #include "compositor.h"
 
-#include <fcntl.h>
 #include <poll.h>
-#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -11,6 +9,7 @@
 #include <cstring>
 
 #include "pc-tray-v1-client-protocol.h"
+#include "sealed_fd.h"
 
 namespace pctray {
 
@@ -19,24 +18,6 @@ uint64_t nowMs() {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return uint64_t(ts.tv_sec) * 1000 + uint64_t(ts.tv_nsec) / 1000000;
 }
-
-namespace {
-
-// The icon goes in a memfd sealed against changes, as the compositor requires; an empty one for none.
-int iconFdOf(const Icon& icon) {
-    int fd = memfd_create("pc-tray-icon", MFD_CLOEXEC | MFD_ALLOW_SEALING);
-    if (fd < 0) return -1;
-    size_t done = 0;
-    while (done < icon.bytes.size()) {
-        ssize_t n = write(fd, icon.bytes.data() + done, icon.bytes.size() - done);
-        if (n <= 0) break;
-        done += size_t(n);
-    }
-    fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL);
-    return fd;
-}
-
-}  // namespace
 
 // The protocol's callbacks: what the person did in Android.
 struct CompositorEvents {
@@ -147,7 +128,7 @@ void Compositor::show(uint64_t serial, const ShownItem& item) {
     pc_tray_item_v1_set_title(proxy, item.title.c_str());
     pc_tray_item_v1_set_tooltip(proxy, item.tooltip.c_str());
     pc_tray_item_v1_set_status(proxy, item.status);
-    int fd = iconFdOf(item.icon);
+    int fd = sealedFdOf("pc-tray-icon", item.icon.bytes);
     if (fd >= 0) {
         pc_tray_item_v1_set_icon(proxy, item.icon.format, fd, uint32_t(item.icon.bytes.size()), item.icon.width, item.icon.height);
         close(fd);

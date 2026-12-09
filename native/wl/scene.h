@@ -27,7 +27,8 @@ struct WindowInfo {
     Size size;  // the window geometry in logical coordinates
     Size minSize;
     Size maxSize;
-    // No zxdg_toplevel_decoration_v1 when first mapped: the client draws its own title bar.
+    // The client draws its own title bar: when first mapped it had no zxdg_toplevel_decoration_v1, or it
+    // had asked for client_side.
     bool isSelfDecorated = false;
 };
 

@@ -23,10 +23,18 @@ sealed interface DaemonResult<out T> {
     data class Failed(val code: String) : DaemonResult<Nothing>
 }
 
-/** A container, as `list` shows it. */
-data class LinuxContainer(val name: String, val isRunning: Boolean)
+/** A container, as `list` shows it; [user] is the person's account inside (home /home/<user>). */
+data class LinuxContainer(val name: String, val isRunning: Boolean, val user: String = "")
 
-/** A desktop entry of a container, as `apps` lists it. */
+/** A [Desktop Action] of an app: a jump list entry. [execArgs] keeps the field codes (DesktopExec.expand). */
+data class LinuxAppAction(val id: String, val name: String, val argv: List<String>, val execArgs: List<String>)
+
+/**
+ * A desktop entry of a container, as `apps` lists it (version 2, PROTOCOL.md). [execArgs] is Exec with its
+ * field codes, empty from a daemon that only answers version 1; [isHidden] is NoDisplay=true (opens files,
+ * no launcher entry); [workDir] is Path=; [file] the desktop file inside the container; [source] "user",
+ * "system", "flatpak" or "flatpak-user"; [user] the container's account, filled from `list`.
+ */
 data class LinuxApp(
     val container: String,
     val id: String,
@@ -34,9 +42,25 @@ data class LinuxApp(
     val argv: List<String>,
     val iconFormat: String?,
     val isTerminal: Boolean,
+    val execArgs: List<String> = emptyList(),
+    val icon: String = "",
+    val startupWmClass: String? = null,
+    val categories: List<String> = emptyList(),
+    val keywords: List<String> = emptyList(),
+    val mimeTypes: List<String> = emptyList(),
+    val actions: List<LinuxAppAction> = emptyList(),
+    val workDir: String? = null,
+    val isHidden: Boolean = false,
+    val file: String = "",
+    val source: String = "system",
+    val flatpak: String? = null,
+    val user: String = "",
 )
 
 data class IconFile<F>(val fd: F, val format: String)
+
+/** A command started with a pseudo terminal: its output is read from [pty] until the command ends. */
+data class PtyProcess<F>(val pid: Long, val pty: F)
 
 class DaemonClient<F>(private val transport: DaemonTransport<F>) {
     private var nextId = 1L
@@ -45,8 +69,10 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
         (reply["containers"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.toContainer() }
     }
 
+    /** Every app, NoDisplay=true ones too (they open files), with the version 2 fields. */
     fun apps(container: String, locale: String?): DaemonResult<List<LinuxApp>> {
-        val fields = mapOf("cmd" to "apps", "name" to container) + listOfNotNull(locale?.let { "locale" to it })
+        val fields = mapOf("cmd" to "apps", "name" to container, "version" to APPS_VERSION, "all" to true) +
+            listOfNotNull(locale?.let { "locale" to it })
         return request(fields) { reply ->
             (reply["apps"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.toApp(container) }
         }
@@ -57,10 +83,25 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
             IconFile(transport.takeFd() ?: throw IOException("no icon fd"), reply["format"] as? String ?: "")
         }
 
-    fun exec(container: String, argv: List<String>, env: Map<String, String>): DaemonResult<Long> =
-        request(mapOf("cmd" to "exec", "name" to container, "argv" to argv, "env" to env, "pty" to false)) { reply ->
-            (reply["pid"] as? Number)?.toLong() ?: 0L
+    /** Runs [argv] without a terminal, in [cwd] (null: the home). */
+    fun exec(container: String, argv: List<String>, env: Map<String, String>, cwd: String? = null): DaemonResult<Long> {
+        val fields = mapOf("cmd" to "exec", "name" to container, "argv" to argv, "env" to env, "pty" to false) +
+            listOfNotNull(cwd?.let { "cwd" to it })
+        return request(fields) { reply -> (reply["pid"] as? Number)?.toLong() ?: 0L }
+    }
+
+    /** Runs [argv] as [user] ("root" or null for the container's user) with a pty to read its output from. */
+    fun execPty(container: String, argv: List<String>, user: String?, env: Map<String, String> = emptyMap()): DaemonResult<PtyProcess<F>> {
+        val fields = mapOf("cmd" to "exec", "name" to container, "argv" to argv, "env" to env, "pty" to true, "rows" to 50, "cols" to 200) +
+            listOfNotNull(user?.let { "user" to it })
+        return request(fields) { reply ->
+            PtyProcess((reply["pid"] as? Number)?.toLong() ?: 0L, transport.takeFd() ?: throw IOException("no pty"))
         }
+    }
+
+    /** Android's settings for the containers ([AndroidSettings]); the number of running containers updated. */
+    fun settings(values: AndroidSettings): DaemonResult<Int> =
+        request(mapOf("cmd" to "settings") + values.toFields()) { reply -> (reply["applied"] as? Number)?.toInt() ?: 0 }
 
     private fun <T> request(fields: Map<String, Any?>, build: (Map<*, *>) -> T): DaemonResult<T> = try {
         transport.send(Json.write(mapOf("id" to nextId++) + fields) + "\n", null)
@@ -81,24 +122,48 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
 
     private fun Map<*, *>.toContainer(): LinuxContainer? {
         val name = this["name"] as? String ?: return null
-        return LinuxContainer(name, this["state"] == "running")
+        return LinuxContainer(name, this["state"] == "running", this["user"] as? String ?: "")
     }
 
     private fun Map<*, *>.toApp(container: String): LinuxApp? {
         val id = this["id"] as? String ?: return null
-        val argv = (this["argv"] as? List<*>)?.filterIsInstance<String>().orEmpty()
         return LinuxApp(
             container,
             id,
             this["name"] as? String ?: id,
-            argv.ifEmpty { DesktopExec.argvOf(this["exec"] as? String ?: "") },
+            argvOf(),
             this["icon_format"] as? String,
             this["terminal"] == true,
+            execArgs = strings("exec_args"),
+            icon = this["icon"] as? String ?: "",
+            startupWmClass = (this["startup_wm_class"] as? String)?.ifEmpty { null },
+            categories = strings("categories"),
+            keywords = strings("keywords"),
+            mimeTypes = strings("mime_types"),
+            actions = (this["actions"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.toAction() },
+            workDir = (this["path"] as? String)?.ifEmpty { null },
+            isHidden = this["no_display"] == true,
+            file = this["file"] as? String ?: "",
+            source = this["source"] as? String ?: "system",
+            flatpak = (this["flatpak"] as? String)?.ifEmpty { null },
         )
     }
+
+    private fun Map<*, *>.toAction(): LinuxAppAction? {
+        val id = this["id"] as? String ?: return null
+        val name = this["name"] as? String ?: return null
+        return LinuxAppAction(id, name, argvOf(), strings("exec_args")).takeIf { it.argv.isNotEmpty() }
+    }
+
+    private fun Map<*, *>.argvOf(): List<String> = strings("argv").ifEmpty { DesktopExec.argvOf(this["exec"] as? String ?: "") }
+
+    private fun Map<*, *>.strings(key: String): List<String> = (this[key] as? List<*>)?.filterIsInstance<String>().orEmpty()
 
     companion object {
         const val UNREACHABLE = "unreachable"
         const val BAD_REPLY = "bad_reply"
+
+        /** The `apps` reply version asked for (PROTOCOL.md, "apps"). */
+        private const val APPS_VERSION = 2
     }
 }

@@ -11,16 +11,22 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.os.UserManager
+import android.provider.Settings
 import android.util.Log
 import android.view.Display
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import org.lineageos.pcwayland.core.AndroidSettings
 import org.lineageos.pcwayland.core.AudioOutFormat
+import org.lineageos.pcwayland.core.Bridge
+import org.lineageos.pcwayland.core.OpenRequest
 
 /**
  * Keeps the compositor serving /data/misc/pc-wayland/<user>/wayland-0 while the user is logged in, sends
- * it the keyboard layout and the density, plays the containers' audio-out FIFO next to it, and keeps
- * the launcher's Linux apps up to date.
+ * it the keyboard layout and the density, plays and records the containers' sound pipes next to it
+ * ([AudioHub]), sends Android's settings to the containers ([SettingsSync]), opens in Android
+ * what their xdg-open writes into the open FIFO, serves their bridge to Android (BRIDGE.md: notifications),
+ * and keeps the launcher's Linux apps up to date.
  */
 class CompositorService : Service() {
     private val main = Handler(Looper.getMainLooper())
@@ -28,7 +34,10 @@ class CompositorService : Service() {
     private val shortcutThread = HandlerThread("shortcuts").apply { start() }
     private val shortcutHandler = Handler(shortcutThread.looper)
     private val shortcutSync by lazy { ShortcutSync(this) }
-    private val audio = AudioOut(AudioOutFormat.fifoPath(SOCKET_ROOT, userId()))
+    private val audio by lazy { AudioHub(this, AudioOutFormat.dirPath(SOCKET_ROOT, userId())) }
+    private val settingsSync by lazy { SettingsSync(this) }
+    private val openRequests by lazy { OpenRequests(this, OpenRequest.fifoPath(SOCKET_ROOT, userId())) }
+    private val bridge by lazy { LinuxBridgeService(Bridge.socketPath(SOCKET_ROOT, userId()), userId(), listOf(app.notifications)) }
 
     override fun onCreate() {
         super.onCreate()
@@ -43,6 +52,7 @@ class CompositorService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (isServing) NativeCompositor.nativeSetDensity(resources.displayMetrics.density)
+        settingsSync.onConfigurationChanged()
     }
 
     override fun onDestroy() {
@@ -50,18 +60,28 @@ class CompositorService : Service() {
         shortcutHandler.removeCallbacksAndMessages(null)
         shortcutThread.quitSafely()
         audio.stop()
+        settingsSync.stop()
+        openRequests.stop()
+        bridge.stop()
         app.keyboards.stop()
         super.onDestroy()
     }
 
     // pc-containerd makes the socket folder when this user's system uid connects: connect, then serve.
-    // The audio FIFO goes in the same folder, once it exists.
+    // The FIFOs and the bridge go in the same folder, once it exists.
     private fun tryStart() {
-        if (app.ensureCompositor()) return audio.start()
+        if (app.ensureCompositor()) return startFifos()
         Thread {
             DaemonConnection.withClient { it.containers() }
-            main.post { if (app.ensureCompositor()) audio.start() else main.postDelayed(::tryStart, RETRY_MS) }
+            main.post { if (app.ensureCompositor()) startFifos() else main.postDelayed(::tryStart, RETRY_MS) }
         }.start()
+    }
+
+    private fun startFifos() {
+        audio.start()
+        settingsSync.start()
+        openRequests.start()
+        bridge.start()
     }
 
     // On the shortcut thread: the next look is scheduled after this one ends, so looks never overlap.
@@ -91,14 +111,26 @@ class CompositorService : Service() {
             val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
             val error = NativeCompositor.nativeStart(
                 SOCKET_ROOT, userId(), context.resources.displayMetrics.density, metrics.width(), metrics.height(),
-                ((display?.refreshRate ?: 60f) * 1000).toInt(), "", REPEAT_RATE,
-                ViewConfiguration.getKeyRepeatTimeout(),
+                ((display?.refreshRate ?: 60f) * 1000).toInt(), "", readRepeatRate(context),
+                Settings.Secure.getInt(context.contentResolver, KEY_REPEAT_TIMEOUT, ViewConfiguration.getKeyRepeatTimeout()),
             )
             if (error != null) Log.w(TAG, "compositor: $error")
             isServing = error == null
             return isServing
         }
 
-        private const val REPEAT_RATE = 25
+        // Android's keyboard repeat (Settings > Keyboard), read when the compositor starts.
+        private fun readRepeatRate(context: Context): Int {
+            val resolver = context.contentResolver
+            return AndroidSettings.keyRepeatRateOf(
+                Settings.Secure.getInt(resolver, KEY_REPEAT_ENABLED, 1) != 0,
+                Settings.Secure.getInt(resolver, KEY_REPEAT_DELAY, ViewConfiguration.getKeyRepeatDelay()),
+            )
+        }
+
+        /** Settings.Secure's names (hidden). */
+        private const val KEY_REPEAT_ENABLED = "key_repeat_enabled"
+        private const val KEY_REPEAT_TIMEOUT = "key_repeat_timeout"
+        private const val KEY_REPEAT_DELAY = "key_repeat_delay"
     }
 }

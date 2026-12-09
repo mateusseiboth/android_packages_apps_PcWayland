@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "compositor.h"
+#include "icon_files.h"
 
 namespace pctray {
 
@@ -21,7 +22,6 @@ namespace pctray {
 constexpr size_t kMaxItems = 32;
 constexpr int kMaxMenuEntries = 200;
 constexpr int kMaxMenuDepth = 4;
-constexpr size_t kMaxIconBytes = 512 * 1024;
 constexpr int32_t kMaxPixmapSide = 256;
 
 struct Item {

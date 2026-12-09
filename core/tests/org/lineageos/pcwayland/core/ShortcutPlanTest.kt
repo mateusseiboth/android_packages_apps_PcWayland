@@ -14,9 +14,12 @@ class ShortcutPlanTest {
     }
 
     @Test
-    fun terminalAppsAreLeftOut() {
+    fun terminalAppsAreListedAndNoDisplayOnesOnlyRun() {
         val vim = LinuxApp("debian", "vim", "Vim", listOf("vim"), null, true)
-        assertEquals(emptyList<AppShortcut>(), ShortcutPlan.of(listOf(vim), emptySet()).publish)
+        val handler = LinuxApp("debian", "handler", "Handler", listOf("handler"), null, false, isHidden = true)
+        val plan = ShortcutPlan.of(listOf(vim, handler), emptySet())
+        assertEquals(listOf("debian/vim"), plan.publish.map { it.id })
+        assertEquals(listOf("debian/handler", "debian/vim"), plan.entries.map { it.id })
     }
 
     @Test

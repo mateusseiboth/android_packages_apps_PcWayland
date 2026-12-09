@@ -6,14 +6,21 @@ data class AppShortcut(val id: String, val label: String, val app: LinuxApp) {
         fun idOf(app: LinuxApp) = "${app.container}/${app.id}"
 
         /**
-         * The entry a window is of, by its Wayland app_id (WM_CLASS for X11 apps): the desktop file id,
-         * or its last dotted part, in any case. An exact id wins over a last part.
+         * The entry a window is of, by its Wayland app_id (WM_CLASS for X11 apps), in any case: the entry's
+         * StartupWMClass, else the desktop file id, else its last dotted part. Launcher entries win over
+         * NoDisplay ones at each step.
          */
         fun ofAppId(shortcuts: List<AppShortcut>, appId: String): AppShortcut? {
             if (appId.isEmpty()) return null
-            return shortcuts.firstOrNull { it.app.id.equals(appId, ignoreCase = true) }
-                ?: shortcuts.firstOrNull { it.app.id.endsWith(".$appId", ignoreCase = true) }
+            val ordered = shortcuts.sortedBy { it.app.isHidden }
+            return WINDOW_MATCHES.firstNotNullOfOrNull { matches -> ordered.firstOrNull { matches(it.app, appId) } }
         }
+
+        private val WINDOW_MATCHES: List<(LinuxApp, String) -> Boolean> = listOf(
+            { app, appId -> app.startupWmClass?.equals(appId, ignoreCase = true) == true },
+            { app, appId -> app.id.equals(appId, ignoreCase = true) },
+            { app, appId -> app.id.endsWith(".$appId", ignoreCase = true) },
+        )
 
         /** (container, app id) of a shortcut id, or null for ids that are not ours. */
         fun split(id: String): Pair<String, String>? {
@@ -24,8 +31,12 @@ data class AppShortcut(val id: String, val label: String, val app: LinuxApp) {
     }
 }
 
-/** What the launcher should show next: every graphical app, and the old entries to take away. */
-data class ShortcutPlan(val publish: List<AppShortcut>, val remove: Set<String>) {
+/**
+ * What the launcher should show next: every app with a launcher entry ([publish]; Terminal=true ones open in
+ * a Terminal tab), the old entries to take away, and every app that can run ([entries]: also the NoDisplay
+ * ones, which only open files).
+ */
+data class ShortcutPlan(val publish: List<AppShortcut>, val remove: Set<String>, val entries: List<AppShortcut> = publish) {
     /**
      * ShortcutManager takes a limited number of shortcuts per launcher activity: the app has several
      * (activity-aliases the launcher hides), each holding up to [perHost] shortcuts.
@@ -37,12 +48,13 @@ data class ShortcutPlan(val publish: List<AppShortcut>, val remove: Set<String>)
 
     companion object {
         fun of(apps: List<LinuxApp>, published: Set<String>): ShortcutPlan {
-            val graphical = apps.filter { !it.isTerminal && it.argv.isNotEmpty() }
-            val repeatedNames = graphical.groupBy { it.name }.filterValues { it.size > 1 }.keys
-            val shortcuts = graphical
+            val runnable = apps.filter { it.argv.isNotEmpty() }
+            val repeatedNames = runnable.filter { !it.isHidden }.groupBy { it.name }.filterValues { it.size > 1 }.keys
+            val entries = runnable
                 .map { AppShortcut(AppShortcut.idOf(it), labelOf(it, it.name in repeatedNames), it) }
                 .sortedBy { it.label.lowercase() }
-            return ShortcutPlan(shortcuts, published - shortcuts.map { it.id }.toSet())
+            val shortcuts = entries.filter { !it.app.isHidden }
+            return ShortcutPlan(shortcuts, published - shortcuts.map { it.id }.toSet(), entries)
         }
 
         private fun labelOf(app: LinuxApp, isRepeated: Boolean) = if (isRepeated) "${app.name} (${app.container})" else app.name

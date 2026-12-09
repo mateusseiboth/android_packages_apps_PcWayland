@@ -1,7 +1,8 @@
-// wl_seat 9 with a pointer and a keyboard, fed by the Activity's MotionEvents and KeyEvents.
-// Also zwp_relative_pointer_manager_v1 1 and zwp_pointer_constraints_v1 1 (locked pointers become
-// Android pointer capture), wp_cursor_shape_manager_v1 2, cursor surfaces (wl_pointer.set_cursor to PointerIcon) and xdg_popup grabs.
-// Touch, tablets and text input are not here (phase 3); the clipboard is wl/selection.cc.
+// wl_seat 9 with a pointer, a keyboard and (when Android has a touch screen) touch, fed by the Activity's
+// MotionEvents and KeyEvents. Also zwp_relative_pointer_manager_v1 1 and zwp_pointer_constraints_v1 1
+// (locked pointers become Android pointer capture), wp_cursor_shape_manager_v1 2, cursor surfaces
+// (wl_pointer.set_cursor to PointerIcon) and xdg_popup grabs. Touchpad gestures are wl/gestures.cc, pens
+// wl/tablet.cc; text input is not here; the clipboard is wl/selection.cc.
 #pragma once
 
 #include <wayland-server-core.h>
@@ -26,6 +27,8 @@ class Window;
 class XdgPopup;
 class CursorRole;
 class PointerConstraint;
+class Gestures;
+class Tablet;
 
 class Seat {
 public:
@@ -45,6 +48,17 @@ public:
     void setKeyboardFocus(WindowId window, bool isFocused);
     bool setKeymap(const std::string& keymapText);
 
+    // Touch screen fingers ([id] is Android's pointer id). A finger on a client that bound no wl_touch
+    // moves the pointer and holds the left button instead (one finger at a time). [touchFrame] ends the
+    // batch of one MotionEvent; [touchCancel] ends every finger on the window (the system took them).
+    void touchDown(WindowId window, int32_t id, double xPx, double yPx, uint32_t timeMs);
+    void touchMotion(WindowId window, int32_t id, double xPx, double yPx, uint32_t timeMs);
+    void touchUp(WindowId window, int32_t id, uint32_t timeMs);
+    void touchFrame();
+    void touchCancel(WindowId window);
+    // What Android has: the seat offers touch only with a touch screen, tablets only with a stylus.
+    void setInputDevices(bool hasTouchScreen, bool hasStylus);
+
     // Hooks from the shell.
     void addPopupGrab(XdgPopup& popup);
     void onPopupUnmapped(XdgPopup& popup);
@@ -53,11 +67,17 @@ public:
     // wp_cursor_shape_device_v1.set_shape: the cursor is the Android pointer of that shape.
     void onCursorShape(wl_client* client, uint32_t shape);
     void onConstraintChanged();
+    // wl_pointer.set_cursor and zwp_tablet_tool_v2.set_cursor: [surface] (or none) becomes the cursor of
+    // [window] when [client] is the one under it.
+    void setCursorSurface(wl_client* client, WindowId window, wl_resource* errorTarget, uint32_t roleError,
+                          wl_resource* surface, int32_t hotspotX, int32_t hotspotY);
 
     // Bookkeeping for bound resources.
     void addPointer(wl_resource* r);
     void addKeyboard(wl_resource* r);
     void addRelativePointer(wl_resource* r);
+    void addTouch(wl_resource* r);
+    void addSeat(wl_resource* r);
     void removeResource(wl_resource* r);
     void addConstraint(PointerConstraint* constraint);
     void removeConstraint(PointerConstraint* constraint);
@@ -66,33 +86,57 @@ public:
     Surface* pointerFocus() const { return pointerFocus_; }
     WindowId pointerWindow() const { return pointerWindow_; }
     std::vector<CursorRole*>& cursors() { return cursors_; }
+    Gestures& gestures() const { return *gestures_; }
+    Tablet& tablet() const { return *tablet_; }
+    uint32_t capabilities() const;
 
-private:
+    // The surface under (x, y) logical of the window, coordinates local to it.
     struct Hit {
         Surface* surface = nullptr;
         double x = 0;
         double y = 0;
     };
-
     Hit hitTest(Window& window, double x, double y) const;
+    // Where window pixels (xPx, yPx) fall in [surface], which keeps the events it took even when they
+    // leave it; nullopt once it is no longer in the window.
+    std::optional<Hit> localTo(Window& window, Surface* surface, double xPx, double yPx) const;
+    bool isInsideGrab(Surface* surface) const;
+    void dismissGrabs();
+
+private:
+    // A finger on the screen: it stays with the surface it went down on.
+    struct TouchPoint {
+        int32_t id = 0;
+        WindowId window = 0;
+        Surface* surface = nullptr;
+        bool isEmulated = false;   // drives the pointer: the client has no wl_touch
+        bool isSwallowed = false;  // it dismissed a popup grab: nothing of it reaches a client
+    };
+
     void setPointerFocus(Window* window, const Hit& hit);
     void sendPointerFrame(wl_client* client);
     void sendModifiers(wl_client* client);
     void updateKeyboardFocus();
     void setKeyboardSurface(Surface* surface);
-    bool isInsideGrab(Surface* surface) const;
-    void dismissGrabs();
     void updateConstraint();
+    bool hasTouch(wl_client* client) const;
+    TouchPoint* findTouch(WindowId window, int32_t id);
+    void sendTouchDown(const TouchPoint& point, const Hit& hit, uint32_t timeMs);
+    void markTouchFrame(wl_client* client);
     template <typename F>
     void forPointers(wl_client* client, F send);
     template <typename F>
     void forKeyboards(wl_client* client, F send);
+    template <typename F>
+    void forTouches(wl_client* client, F send);
 
     Server& server_;
     wl_global* global_ = nullptr;
     std::vector<wl_resource*> pointers_;
     std::vector<wl_resource*> keyboards_;
     std::vector<wl_resource*> relativePointers_;
+    std::vector<wl_resource*> touches_;
+    std::vector<wl_resource*> seats_;
     std::vector<CursorRole*> cursors_;
     std::vector<PointerConstraint*> constraints_;
     PointerConstraint* activeConstraint_ = nullptr;
@@ -114,6 +158,13 @@ private:
     int keymapFd_ = -1;
     uint32_t keymapSize_ = 0;
     uint32_t mods_[4] = {0, 0, 0, 0};
+
+    bool hasTouchScreen_ = false;
+    std::vector<TouchPoint> touchPoints_;
+    std::vector<wl_client*> touchFrameClients_;  // clients with touch events since the last frame
+
+    std::unique_ptr<Gestures> gestures_;
+    std::unique_ptr<Tablet> tablet_;
 };
 
 }  // namespace pcwl

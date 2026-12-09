@@ -157,4 +157,25 @@ object NativeCompositor {
     @JvmStatic external fun nativeSetDensity(density: Float)
     @JvmStatic external fun nativeTrayAction(item: Int, action: Int, argument: Int)
     @JvmStatic external fun nativeSetClip(kind: Int, data: ByteArray)
+
+    /** A touch screen finger; [action] is one of WaylandView's TOUCH_* codes (FRAME ends a sample). */
+    @JvmStatic external fun nativeTouch(window: Int, action: Int, id: Int, x: Float, y: Float, timeMs: Long)
+
+    /** zwp_pointer_gestures_v1; [kind] is one of TouchpadGestures' KIND_* codes. */
+    @JvmStatic external fun nativeGestureBegin(window: Int, kind: Int, fingers: Int, timeMs: Long)
+    @JvmStatic external fun nativeGestureUpdate(window: Int, kind: Int, dx: Float, dy: Float, scale: Float, rotation: Float, timeMs: Long)
+    @JvmStatic external fun nativeGestureEnd(window: Int, kind: Int, isCancelled: Boolean, timeMs: Long)
+
+    /** A pen sample (StylusMapping's TOOL_* and TOOL_BUTTON_* codes), and its leaving the window. */
+    @JvmStatic external fun nativeTool(
+        window: Int, tool: Int, x: Float, y: Float, isDown: Boolean, pressure: Float, distance: Float,
+        tiltX: Float, tiltY: Float, buttons: Int, timeMs: Long,
+    )
+    @JvmStatic external fun nativeToolOut(window: Int, tool: Int, timeMs: Long)
+
+    /** What Android has: the seat offers touch and tablets only when it does. */
+    @JvmStatic external fun nativeSetInputDevices(hasTouchScreen: Boolean, hasStylus: Boolean)
+
+    /** An xdg_activation_v1 token made here (a click on a Linux notification), good once, as the compositor's. */
+    @JvmStatic external fun nativeAddActivationToken(token: String)
 }

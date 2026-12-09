@@ -34,8 +34,13 @@ class DaemonClientTest {
         )
         val result = DaemonClient(transport).apps("debian", "pt_BR") as DaemonResult.Ok
         val app = result.value.single()
-        assertEquals(LinuxApp("debian", "org.gnome.TextEditor", "Editor de texto", listOf("gnome-text-editor"), "png", false), app)
-        assertEquals(mapOf("id" to 1L, "cmd" to "apps", "name" to "debian", "locale" to "pt_BR"), Json.parse(transport.sent.single().trim()))
+        val expected = LinuxApp(
+            "debian", "org.gnome.TextEditor", "Editor de texto", listOf("gnome-text-editor"), "png", false,
+            icon = "org.gnome.TextEditor", categories = listOf("GNOME"),
+        )
+        assertEquals(expected, app)
+        val request = mapOf("id" to 1L, "cmd" to "apps", "name" to "debian", "version" to 2L, "all" to true, "locale" to "pt_BR")
+        assertEquals(request, Json.parse(transport.sent.single().trim()))
     }
 
     @Test

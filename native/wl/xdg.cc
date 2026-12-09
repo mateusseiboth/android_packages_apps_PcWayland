@@ -580,7 +580,7 @@ void XdgToplevel::sendConfigureEvent(const Configure& configure) {
 
 bool XdgToplevel::isSelfDecorated() const {
     if (window_ && window_->hasAnnounced) return window_->isSelfDecorated;
-    return !decoration_;
+    return !decoration_ || wantsClientSide_;
 }
 
 void XdgToplevel::onMapped() {
@@ -716,23 +716,51 @@ void XdgPopup::dismiss() {
 
 namespace {
 
+// The client's preference wins until the window is shown: Android's caption is drawn for server_side
+// (and for no preference), none for client_side. Once shown, the Activity is chosen and the mode stays.
+const std::map<uint32_t, bool> kWantsClientSide = {
+    {ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE, true},
+    {ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE, false},
+};
+
+// Indexed by XdgToplevel::isSelfDecorated().
+constexpr uint32_t kModeOf[] = {ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE,
+                                ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE};
+
+XdgToplevel* toplevelOfDecoration(wl_resource* r) {
+    return static_cast<XdgToplevel*>(wl_resource_get_user_data(r));
+}
+
 void decorationDestroy(wl_client*, wl_resource* r) { wl_resource_destroy(r); }
 
 void decorationConfigure(wl_resource* r) {
-    zxdg_toplevel_decoration_v1_send_configure(r, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
-    auto* toplevel = static_cast<XdgToplevel*>(wl_resource_get_user_data(r));
+    XdgToplevel* toplevel = toplevelOfDecoration(r);
+    bool isSelfDecorated = toplevel && toplevel->isSelfDecorated();
+    zxdg_toplevel_decoration_v1_send_configure(r, kModeOf[isSelfDecorated]);
     if (toplevel && toplevel->xdg()) toplevel->xdg()->scheduleConfigure();
 }
 
-void decorationSetMode(wl_client*, wl_resource* r, uint32_t) { decorationConfigure(r); }
-void decorationUnsetMode(wl_client*, wl_resource* r) { decorationConfigure(r); }
+void requestDecoration(wl_resource* r, bool wantsClientSide) {
+    if (XdgToplevel* toplevel = toplevelOfDecoration(r)) toplevel->setWantsClientSide(wantsClientSide);
+    decorationConfigure(r);
+}
+
+void decorationSetMode(wl_client*, wl_resource* r, uint32_t mode) {
+    auto wanted = kWantsClientSide.find(mode);
+    if (wanted == kWantsClientSide.end()) {
+        wl_resource_post_error(r, ZXDG_TOPLEVEL_DECORATION_V1_ERROR_INVALID_MODE, "unknown decoration mode");
+        return;
+    }
+    requestDecoration(r, wanted->second);
+}
+
+void decorationUnsetMode(wl_client*, wl_resource* r) { requestDecoration(r, false); }
 
 const struct zxdg_toplevel_decoration_v1_interface kDecorationImpl = {
     decorationDestroy, decorationSetMode, decorationUnsetMode};
 
 void decorationDestroyed(wl_resource* r) {
-    auto* toplevel = static_cast<XdgToplevel*>(wl_resource_get_user_data(r));
-    if (toplevel) toplevel->setDecoration(nullptr);
+    if (XdgToplevel* toplevel = toplevelOfDecoration(r)) toplevel->setDecoration(nullptr);
 }
 
 void managerDestroy(wl_client*, wl_resource* r) { wl_resource_destroy(r); }

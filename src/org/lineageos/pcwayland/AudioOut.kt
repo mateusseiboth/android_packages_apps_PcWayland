@@ -10,10 +10,9 @@ import org.lineageos.pcwayland.core.PcmFrames
 import java.io.FileDescriptor
 
 /**
- * The containers' sound: PipeWire writes PCM ([AudioOutFormat]) into the FIFO at [path]
- * (/run/pc-wayland/audio-out inside the containers) and one thread plays it through [AudioPlayer].
- * The FIFO is opened for reading and writing, so writers can come and go without an end of file and
- * a writer never waits for a reader.
+ * One container's sound: its PipeWire writes PCM ([AudioOutFormat]) into the FIFO at [path]
+ * (/run/pc-wayland/audio/<container>.out inside, see [AudioHub]) and one thread plays it through [AudioPlayer].
+ * The FIFO is opened as [Fifos.open] does.
  */
 class AudioOut(private val path: String) {
     @Volatile
@@ -71,19 +70,10 @@ class AudioOut(private val path: String) {
     }
 
     private fun openFifo(): FileDescriptor? = try {
-        makeFifo()
-        Os.open(path, OsConstants.O_RDWR or OsConstants.O_CLOEXEC, 0).also(::shrinkPipe)
+        Fifos.open(path, AudioOutFormat.FIFO_MODE).also(::shrinkPipe)
     } catch (e: ErrnoException) {
         Log.w(TAG, "audio-out: $path: ${e.message}")
         null
-    }
-
-    // Android services run with umask 077: the mode is set again after mkfifo.
-    private fun makeFifo() {
-        val stat = runCatching { Os.lstat(path) }.getOrNull()
-        if (stat != null && !OsConstants.S_ISFIFO(stat.st_mode)) Os.remove(path)
-        if (stat == null || !OsConstants.S_ISFIFO(stat.st_mode)) Os.mkfifo(path, AudioOutFormat.FIFO_MODE)
-        Os.chmod(path, AudioOutFormat.FIFO_MODE)
     }
 
     // A small pipe keeps what the writer is ahead (the latency) short.

@@ -2,14 +2,16 @@ package org.lineageos.pcwayland.core
 
 /**
  * The audio contract with the containers: PipeWire's default sink writes raw PCM, S16LE, 48 kHz,
- * stereo interleaved, into a FIFO the app makes next to the Wayland socket (/run/pc-wayland/audio-out
- * inside every container).
+ * stereo interleaved, into the container's own FIFO in the audio folder next to the Wayland socket
+ * (/run/pc-wayland/audio/<container>.out inside the containers); pc-containerd makes the folder and the
+ * FIFOs before PipeWire starts. The microphone goes the other way ([MicInFormat]).
  */
 object AudioOutFormat {
     const val SAMPLE_RATE = 48_000
     const val CHANNELS = 2
     const val FRAME_BYTES = 2 * CHANNELS
-    const val FIFO_NAME = "audio-out"
+    const val DIR_NAME = "audio"
+    const val OUT_SUFFIX = ".out"
 
     /** rw for everyone: container users are mapped uids, not Android's. */
     const val FIFO_MODE = 0b110_110_110
@@ -20,11 +22,40 @@ object AudioOutFormat {
     /** The FIFO's pipe size (F_SETPIPE_SZ): what a writer can be ahead of the speakers, about 85 ms. */
     const val PIPE_BYTES = 16_384
 
-    fun fifoPath(socketRoot: String, user: Int) = "$socketRoot/$user/$FIFO_NAME"
+    fun dirPath(socketRoot: String, user: Int) = "$socketRoot/$user/$DIR_NAME"
 
     fun bytesForMs(ms: Int) = SAMPLE_RATE / 1000 * ms * FRAME_BYTES
 
     fun trackBufferBytes(minBufferBytes: Int) = maxOf(minBufferBytes, bytesForMs(TRACK_BUFFER_MS))
+}
+
+/**
+ * The microphone: the app writes raw PCM, S16LE, 48 kHz, mono, into the container's `<container>.in`
+ * FIFO, which PipeWire's default source reads, and records only while the source reads it (a Linux app
+ * captures): data left in the FIFO for [READER_GONE_MS] means nobody does.
+ */
+object MicInFormat {
+    const val SAMPLE_RATE = 48_000
+    const val FRAME_BYTES = 2
+    const val IN_SUFFIX = ".in"
+
+    /** One page, the smallest pipe: about 42 ms waits in it at most. */
+    const val PIPE_BYTES = 4_096
+
+    /** What is read from AudioRecord and written at a time: 10 ms. */
+    const val CHUNK_BYTES = SAMPLE_RATE / 1000 * 10 * FRAME_BYTES
+
+    /** Silence left in the FIFO while idle: once the source takes it, a Linux app records. */
+    const val PROBE_BYTES = SAMPLE_RATE / 1000 * 5 * FRAME_BYTES
+
+    const val IDLE_POLL_MS = 100L
+    const val READER_GONE_MS = 300L
+
+    /** The pipe has no room for the next chunk: the source is not reading. */
+    fun isFull(queuedBytes: Int) = queuedBytes > PIPE_BYTES - CHUNK_BYTES
+
+    /** The probe was taken: the source reads. */
+    fun isReading(queuedBytes: Int) = queuedBytes < PROBE_BYTES
 }
 
 /**

@@ -14,7 +14,7 @@ class AudioOutFormatTest {
 
     @Test
     fun theFifoSitsNextToTheWaylandSocket() {
-        assertEquals("/data/misc/pc-wayland/10/audio-out", AudioOutFormat.fifoPath("/data/misc/pc-wayland", 10))
+        assertEquals("/data/misc/pc-wayland/10/audio", AudioOutFormat.dirPath("/data/misc/pc-wayland", 10))
         // Container users are mapped uids, and Android services create files with umask 077.
         assertEquals(0b110_110_110, AudioOutFormat.FIFO_MODE)
     }

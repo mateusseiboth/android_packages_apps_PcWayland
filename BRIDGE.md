@@ -1,0 +1,130 @@
+# The container bridge (version 1)
+
+The bridge is how programs inside the Linux containers talk to Android about anything that is not a
+window: notifications today, and room for more services. PcWayland serves it (`LinuxBridgeService`), one
+per Android user, next to the Wayland socket. This file is the contract: the app (`src/LinuxBridgeService.kt`,
+`src/BridgeConnection.kt`, `core/Bridge.kt` and each service's handler) and every client in the containers
+(`x11/pc-notifications`) follow it exactly.
+
+## Transport
+
+- Socket: `/run/pc-wayland/bridge` inside every container, `/data/misc/pc-wayland/<user>/bridge` on
+  Android (`SOCK_STREAM`). pc-containerd makes the folder (owner: the user's system uid, 0711) and
+  bind-mounts it in every container of that user; PcWayland binds the socket once the folder exists, with
+  mode 0666 (container users are mapped uids), and binds it again over a stale one after a restart.
+- Who may connect: a process of one of this Android user's containers. The app reads the peer's uid and
+  pid (`SO_PEERCRED`): the uid must be in the user's container range (pc-containerd's `ids.h`:
+  `2000000000 + user * 100000`, 65536 ids), and the pid must be in a cgroup under
+  `/sys/fs/cgroup/pc-containers/u<user>-<name>` (pc-containerd's `cgroup.c`), which names the container.
+  `/proc/<pid>/cgroup` is read when it can be; Android's `/proc` hides other uids' processes from the system
+  uid (`hidepid=2`), so the cgroups' `cgroup.procs`, readable by everyone, are searched next. Other peers are
+  disconnected without a reply. **The container is never sent**: it comes from the connection.
+- One JSON object per line, UTF-8, ended by `\n`, at most 65536 bytes. A longer line is dropped.
+- Either side may send at any time; there are no request ids. Lines are handled in order, one at a time,
+  per connection. A client that loses the connection connects again (pc-notifications every 5 s); the app
+  forgets everything it held for that connection.
+
+## File descriptors
+
+Files travel as `SCM_RIGHTS` ancillary data on the `sendmsg` that carries the first bytes of the line
+that names them. The line says how many it carries in `"fds"` (0 to 4); the receiver takes that many from
+the files it received, in order, and closes them once the line is handled. A member that refers to a file
+gives its index among the line's fds (`"fd":0`). Files are read with `pread` from offset 0 (a memfd shares
+its offset with the sender). More than 16 files received without lines to take them closes the connection.
+
+Today only clients send files (pictures, as sealed memfds).
+
+## Messages
+
+Every line has a string `"type"`: `"hello"`, or `"<service>.<verb>"`. Unknown members are ignored. A line
+of a service the connection did not get in its hello, or of an unknown verb, is logged and ignored.
+
+### `hello`
+
+The client's first line: the protocol version and the services it wants.
+
+`{"type":"hello","version":1,"services":["notifications"]}`
+
+The app answers with its version and the services it took (the ones it has):
+
+`{"type":"hello","version":1,"services":["notifications"]}`
+
+A client waits for that answer before it uses a service: a service missing from it is not served by this
+app. The lower version applies. Saying hello again adds services.
+
+Taking a service makes the connection that service's voice for its container: whatever an earlier
+connection of the same container showed through it is cleared (see each service).
+
+## Service `notifications`
+
+`x11/pc-notifications`, the session bus's `org.freedesktop.Notifications` server, shows the container's
+notifications in Android (`src/LinuxNotifications.kt`). The server keeps them: their ids, expiries and
+actions. Android only shows them, and says what the person did.
+
+On hello, Android removes every notification it shows for the container, and the server sends again each
+one it still has (oldest first, `"replay":true`). When the connection ends, Android removes them all.
+
+### Client to Android: `notifications.notify`
+
+Shows a notification, or replaces the one of the same `id` (D-Bus `Notify`, `replaces_id`).
+
+```json
+{"type":"notifications.notify","id":7,"app_name":"Evolution","desktop_entry":"org.gnome.Evolution",
+ "summary":"New mail","body":"<b>Ana</b>: lunch?","actions":[{"key":"reply","label":"Reply"}],
+ "default":true,"urgency":1,"category":"email.arrived","transient":false,"resident":false,
+ "silent":false,"replay":false,"progress":-1,
+ "icon":{"format":"svg","fd":0},"image":{"format":"argb32","width":48,"height":48,"fd":1},"fds":2}
+```
+
+- `id`: the server's id (1 to 2^32 - 1), unique in the container. Android shows it with tag
+  `linux:<container>` and this id (as a signed 32-bit number).
+- `app_name`, `desktop_entry` (the hint, without `.desktop`): the Linux app. Android finds its launcher entry
+  in that container (desktop file id, or its last dotted part) and posts on the app's channel,
+  `linux:<container>/<desktop file id>` (else the desktop entry, else the app name), named as the entry
+  (the `.desktop`'s `Name`) and grouped by container. The notification's header shows that name.
+- `summary`, `body`: the body is the spec's markup (`b`, `i`, `u`, `a`; `img` is dropped). Line breaks count.
+- `actions`: the buttons, in order (Android shows three at most). `default`: the notification has the
+  `default` action, invoked by a click on it.
+- `urgency` (0 low, 1 normal, 2 critical), `category` (the spec's, mapped to Android's categories),
+  `transient`, `resident`: as in the spec. Expiry is the server's: Android never removes a notification by
+  itself.
+- `silent`: no sound or pop-up (low urgency, `suppress-sound`, or a replay). Every update of an `id` after
+  the first is silent too.
+- `progress`: the `value` hint, 0 to 100, or -1.
+- `icon`: the app's icon (`app_icon`, found by the server in the container's icon themes or files);
+  `image`: the spec's image (`image-data`, else `image-path`). Each is `format` `png` (any picture
+  BitmapFactory reads), `svg` or `argb32` (with `width` and `height`; 4 bytes per pixel, A R G B), and the
+  `fd` of a memfd with the bytes (at most 1 MiB; pc-notifications sends at most 512 KiB, 256 pixels a side
+  for `argb32`). The image is shown large; without one, the icon; without either, the launcher entry's.
+
+### Client to Android: `notifications.close`
+
+`{"type":"notifications.close","id":7}`: the notification is gone (it expired, the app closed it, or an
+action closed it). Android removes it.
+
+### Android to client: `notifications.action`
+
+`{"type":"notifications.action","id":7,"key":"default","token":"5f0c...e1"}`: a click (`key` `default`)
+or a button (its `key`). On a click Android first brings the app's newest window to the front (by its
+Wayland app_id; without a window and without a `default` action, it starts the app from its launcher
+entry). `token` is an `xdg_activation_v1` token the compositor takes once (empty when the compositor does
+not run). The server emits `ActivationToken` with it, then `ActionInvoked` when the notification has that
+action, and closes the notification (`NotificationClosed`, reason 2) unless it is `resident`.
+
+### Android to client: `notifications.closed`
+
+`{"type":"notifications.closed","id":7}`: the person dismissed it. The server forgets it and emits
+`NotificationClosed` with reason 2.
+
+## Adding a service
+
+1. A `BridgeHandler` in `src/` with the service's name; `CompositorService` lists it for
+   `LinuxBridgeService`. Its `onHello` and `onDisconnected` say when a connection starts and stops speaking
+   for its container; `onMessage` gets each line and its files on the connection's thread.
+2. Its messages here, under its own section, `"<service>.<verb>"`.
+3. A client that says hello with the service and waits for it in the answer.
+
+Planned: `open`, the requests of the bundle's `xdg-open` (today a FIFO, `/run/pc-wayland/open`, see the
+README's "Opening links and files"), as `{"type":"open.request","home":"/home/u","target":"https://..."}`
+handled by `OpenRequest.parse` and `LinkOpener`. The bridge would give it the container and an answer
+(opened or why not) that the FIFO cannot.

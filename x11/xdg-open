@@ -1,0 +1,63 @@
+#!/bin/sh
+# xdg-open of the X11 bundle (/run/pc-x11/bin/xdg-open in every container): opens a URL in Android's
+# default app for it (http and https in the browser, mailto in the mail app) and a file or folder of the
+# shared home in the Android app of its type (folders in Files). The request goes to the compositor
+# through the FIFO next to the Wayland socket: one line, the caller's home, a tab, the URL or the absolute
+# path (core/.../OpenRequest.kt). pc-containerd sets BROWSER to this script, so a distro's own xdg-open
+# (xdg-utils) and Python's webbrowser come here when no Linux app handles the link.
+# Exit codes as xdg-utils: 1 usage, 2 no such file, 3 Android not reachable, 4 refused or failed.
+FIFO=/run/pc-wayland/open
+MAX_BYTES=4000
+
+fail() {
+	echo "xdg-open: $2" >&2
+	exit "$1"
+}
+
+has_scheme() {
+	printf '%s' "$1" | grep -Eq '^[A-Za-z][A-Za-z0-9+.-]*:'
+}
+
+# A local path goes absolute, links resolved: Android sees only the shared home, by its real path.
+absolute_path() {
+	readlink -f -- "$1" 2>/dev/null && return
+	case "$1" in
+	/*) printf '%s\n' "$1" ;;
+	*) printf '%s\n' "$PWD/$1" ;;
+	esac
+}
+
+send() {
+	command -v timeout >/dev/null 2>&1 || {
+		printf '%s\n' "$1" >"$FIFO"
+		return
+	}
+	# The compositor reads the FIFO while it runs; without it, give up instead of waiting forever.
+	timeout 5 sh -c 'printf "%s\n" "$1" >"$2"' sh "$1" "$FIFO"
+}
+
+[ $# -eq 1 ] || fail 1 "usage: xdg-open { file | URL }"
+case "$1" in
+--help | --manual) echo "usage: xdg-open { file | URL }" && exit 0 ;;
+--version) echo "xdg-open (LineageOS for PCs)" && exit 0 ;;
+esac
+
+target=$1
+[ -e "$target" ] && target=$(absolute_path "$target")
+[ -e "$target" ] || has_scheme "$target" || fail 2 "$target: no such file or directory"
+case "$target" in
+*"$(printf '\t')"* | *"
+"*) fail 1 "tabs and line breaks are not supported" ;;
+esac
+case "$target" in
+/*)
+	case "$target/" in
+	"$HOME"/*) ;;
+	*) fail 4 "$target: only files in $HOME open in Android" ;;
+	esac
+	;;
+esac
+line=$(printf '%s\t%s' "$HOME" "$target")
+[ "$(printf '%s' "$line" | wc -c)" -le $MAX_BYTES ] || fail 4 "the name is too long"
+[ -p "$FIFO" ] || fail 3 "Android is not reachable ($FIFO is missing)"
+send "$line" || fail 4 "Android did not answer"

@@ -13,9 +13,11 @@
 #include "cursor-shape-v1-server-protocol.h"
 #include "pointer-constraints-unstable-v1-server-protocol.h"
 #include "relative-pointer-unstable-v1-server-protocol.h"
+#include "wl/gestures.h"
 #include "wl/selection.h"
 #include "wl/server.h"
 #include "wl/surface.h"
+#include "wl/tablet.h"
 #include "wl/xdg.h"
 
 namespace pcwl {
@@ -87,6 +89,7 @@ constexpr uint32_t kCursorShapeVersion = 2;
 // wp_cursor_shape_device_v1.shape: default (1) to all_resize (36, since version 2).
 constexpr uint32_t kCursorShapeMax = 36;
 constexpr uint32_t kCursorShapeInvalid = 1;  // wp_cursor_shape_device_v1.error.invalid_shape
+constexpr uint32_t kButtonLeft = 0x110;      // BTN_LEFT, what an emulated finger holds
 
 Seat& seatOf(wl_resource* r) { return *static_cast<Seat*>(wl_resource_get_user_data(r)); }
 
@@ -103,29 +106,12 @@ void pointerSetCursor(wl_client* client, wl_resource* r, uint32_t, wl_resource* 
     Seat& seat = seatOf(r);
     Surface* focus = seat.pointerFocus();
     if (!focus || focus->client() != client) return;
-    if (!surfaceResource) {
-        seat.server().scene().onCursor(seat.pointerWindow(), std::nullopt);
-        return;
-    }
-    Surface* surface = Surface::from(surfaceResource);
-    // No RTTI on Android: the role name tells whether the surface already is this cursor.
-    auto* cursor = surface->roleName() == "wl_pointer-cursor"
-                           ? static_cast<CursorRole*>(surface->role())
-                           : nullptr;
-    if (!cursor) {
-        cursor = new CursorRole(seat, *surface);
-        if (!surface->assignRole("wl_pointer-cursor", cursor, r, WL_POINTER_ERROR_ROLE)) {
-            delete cursor;
-            return;
-        }
-        seat.cursors().push_back(cursor);
-    }
-    cursor->setHotspot(x, y);
-    seat.onCursorCommitted(*cursor);
+    seat.setCursorSurface(client, seat.pointerWindow(), r, WL_POINTER_ERROR_ROLE, surfaceResource, x, y);
 }
 
 const struct wl_pointer_interface kPointerImpl = {pointerSetCursor, destroyRequest};
 const struct wl_keyboard_interface kKeyboardImpl = {destroyRequest};
+const struct wl_touch_interface kTouchImpl = {destroyRequest};
 
 // wl_seat
 void seatGetPointer(wl_client* client, wl_resource* r, uint32_t id) {
@@ -148,8 +134,15 @@ void seatGetKeyboard(wl_client* client, wl_resource* r, uint32_t id) {
     seatOf(r).addKeyboard(resource);
 }
 
-void seatGetTouch(wl_client*, wl_resource* r, uint32_t) {
-    wl_resource_post_error(r, WL_SEAT_ERROR_MISSING_CAPABILITY, "no touch screen");
+// Granted even while no touch screen is plugged in: the capability may have just gone away.
+void seatGetTouch(wl_client* client, wl_resource* r, uint32_t id) {
+    wl_resource* resource = wl_resource_create(client, &wl_touch_interface, wl_resource_get_version(r), id);
+    if (!resource) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(resource, &kTouchImpl, &seatOf(r), removeFromSeat);
+    seatOf(r).addTouch(resource);
 }
 
 const struct wl_seat_interface kSeatImpl = {seatGetPointer, seatGetKeyboard, seatGetTouch, destroyRequest};
@@ -160,8 +153,10 @@ void bindSeat(wl_client* client, void* data, uint32_t version, uint32_t id) {
         wl_client_post_no_memory(client);
         return;
     }
-    wl_resource_set_implementation(resource, &kSeatImpl, data, nullptr);
-    wl_seat_send_capabilities(resource, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+    wl_resource_set_implementation(resource, &kSeatImpl, data, removeFromSeat);
+    Seat* seat = static_cast<Seat*>(data);
+    seat->addSeat(resource);
+    wl_seat_send_capabilities(resource, seat->capabilities());
     if (version >= WL_SEAT_NAME_SINCE_VERSION) wl_seat_send_name(resource, "seat0");
 }
 
@@ -333,6 +328,8 @@ Seat::Seat(Server& server) : server_(server) {
                      bindCursorShape);
     xkbContext_ = xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES);
     setKeymap(buildKeymapText({}));
+    gestures_ = std::make_unique<Gestures>(*this);
+    tablet_ = std::make_unique<Tablet>(*this);
 }
 
 Seat::~Seat() {
@@ -354,6 +351,13 @@ void Seat::forPointers(wl_client* client, F send) {
 template <typename F>
 void Seat::forKeyboards(wl_client* client, F send) {
     for (wl_resource* r : keyboards_) {
+        if (wl_resource_get_client(r) == client) send(r);
+    }
+}
+
+template <typename F>
+void Seat::forTouches(wl_client* client, F send) {
+    for (wl_resource* r : touches_) {
         if (wl_resource_get_client(r) == client) send(r);
     }
 }
@@ -384,11 +388,27 @@ void Seat::addKeyboard(wl_resource* r) {
 }
 
 void Seat::addRelativePointer(wl_resource* r) { relativePointers_.push_back(r); }
+void Seat::addTouch(wl_resource* r) { touches_.push_back(r); }
+void Seat::addSeat(wl_resource* r) { seats_.push_back(r); }
 
 void Seat::removeResource(wl_resource* r) {
     std::erase(pointers_, r);
     std::erase(keyboards_, r);
     std::erase(relativePointers_, r);
+    std::erase(touches_, r);
+    std::erase(seats_, r);
+}
+
+uint32_t Seat::capabilities() const {
+    uint32_t touch = hasTouchScreen_ ? WL_SEAT_CAPABILITY_TOUCH : 0;
+    return WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD | touch;
+}
+
+void Seat::setInputDevices(bool hasTouchScreen, bool hasStylus) {
+    tablet_->setPresent(hasStylus);
+    if (hasTouchScreen == hasTouchScreen_) return;
+    hasTouchScreen_ = hasTouchScreen;
+    for (wl_resource* r : seats_) wl_seat_send_capabilities(r, capabilities());
 }
 
 void Seat::addConstraint(PointerConstraint* c) {
@@ -448,6 +468,14 @@ Seat::Hit Seat::hitTest(Window& window, double x, double y) const {
         if (it->surface->acceptsInput(localX, localY)) return {it->surface, localX, localY};
     }
     return {};
+}
+
+std::optional<Seat::Hit> Seat::localTo(Window& window, Surface* surface, double xPx, double yPx) const {
+    std::vector<TreeEntry> tree = window.tree();
+    auto found = std::find_if(tree.begin(), tree.end(), [surface](const TreeEntry& e) { return e.surface == surface; });
+    if (found == tree.end()) return std::nullopt;
+    double density = server_.config().density;
+    return Hit{surface, xPx / density - found->windowX, yPx / density - found->windowY};
 }
 
 void Seat::setPointerFocus(Window* window, const Hit& hit) {
@@ -652,6 +680,13 @@ void Seat::onPopupUnmapped(XdgPopup& popup) {
 }
 
 void Seat::onSurfaceGone(Surface& surface) {
+    gestures_->onSurfaceGone(surface);
+    tablet_->onSurfaceGone(surface);
+    for (TouchPoint& point : touchPoints_) {
+        if (!point.surface || !surface.isAncestorOf(point.surface)) continue;
+        point.surface = nullptr;
+        point.isSwallowed = true;
+    }
     if (pointerFocus_ && surface.isAncestorOf(pointerFocus_)) {
         pointerFocus_ = nullptr;
         pointerWindow_ = 0;
@@ -661,6 +696,32 @@ void Seat::onSurfaceGone(Surface& surface) {
         keyboardFocus_ = nullptr;
         server_.selection().onKeyboardFocus(nullptr);
     }
+}
+
+void Seat::setCursorSurface(wl_client* client, WindowId window, wl_resource* errorTarget, uint32_t roleError,
+                            wl_resource* surfaceResource, int32_t hotspotX, int32_t hotspotY) {
+    if (!surfaceResource) {
+        server_.scene().onCursor(window, std::nullopt);
+        return;
+    }
+    Surface* surface = Surface::from(surfaceResource);
+    // No RTTI on Android: the role name tells whether the surface already is this cursor.
+    auto* cursor = surface->roleName() == "wl_pointer-cursor"
+                           ? static_cast<CursorRole*>(surface->role())
+                           : nullptr;
+    if (!cursor) {
+        cursor = new CursorRole(*this, *surface);
+        if (!surface->assignRole("wl_pointer-cursor", cursor, errorTarget, roleError)) {
+            delete cursor;
+            return;
+        }
+        cursors_.push_back(cursor);
+    }
+    cursor->setHotspot(hotspotX, hotspotY);
+    onCursorCommitted(*cursor);
+    // A tablet tool's cursor: the window under the pen, which the pointer may not be over.
+    bool isPointerCursor = pointerFocus_ && pointerFocus_->client() == client && pointerWindow_ == window;
+    if (!isPointerCursor) server_.scene().onCursor(window, cursor->image());
 }
 
 void Seat::onCursorCommitted(CursorRole& cursor) {
@@ -699,6 +760,111 @@ void Seat::updateConstraint() {
     next->isActive = true;
     zwp_locked_pointer_v1_send_locked(next->resource);
     server_.scene().onPointerLock(pointerWindow_, true);
+}
+
+// ---- touch ----
+
+bool Seat::hasTouch(wl_client* client) const {
+    return std::any_of(touches_.begin(), touches_.end(),
+                       [client](wl_resource* r) { return wl_resource_get_client(r) == client; });
+}
+
+Seat::TouchPoint* Seat::findTouch(WindowId window, int32_t id) {
+    auto found = std::find_if(touchPoints_.begin(), touchPoints_.end(),
+                              [&](const TouchPoint& p) { return p.window == window && p.id == id; });
+    return found == touchPoints_.end() ? nullptr : &*found;
+}
+
+void Seat::markTouchFrame(wl_client* client) {
+    if (std::find(touchFrameClients_.begin(), touchFrameClients_.end(), client) != touchFrameClients_.end()) return;
+    touchFrameClients_.push_back(client);
+}
+
+void Seat::sendTouchDown(const TouchPoint& point, const Hit& hit, uint32_t timeMs) {
+    wl_client* client = hit.surface->client();
+    uint32_t serial = server_.nextSerial();
+    forTouches(client, [&](wl_resource* r) {
+        wl_touch_send_down(r, serial, timeMs, hit.surface->resource(), point.id, wl_fixed_from_double(hit.x),
+                           wl_fixed_from_double(hit.y));
+    });
+    markTouchFrame(client);
+}
+
+void Seat::touchDown(WindowId id, int32_t touchId, double xPx, double yPx, uint32_t timeMs) {
+    Window* window = server_.findWindow(id);
+    if (!window || findTouch(id, touchId)) return;
+    double density = server_.config().density;
+    Hit hit = hitTest(*window, xPx / density, yPx / density);
+    if (!hit.surface) return;
+    bool isEmulating = std::any_of(touchPoints_.begin(), touchPoints_.end(),
+                                   [](const TouchPoint& p) { return p.isEmulated && !p.isSwallowed; });
+    TouchPoint point{touchId, id, hit.surface, !hasTouch(hit.surface->client())};
+    // A second finger on a client without wl_touch has no pointer to drive.
+    point.isSwallowed = point.isEmulated && isEmulating;
+    touchPoints_.push_back(point);
+    TouchPoint& added = touchPoints_.back();
+    if (added.isSwallowed) return;
+    if (added.isEmulated) {
+        pointerMotion(id, xPx, yPx, timeMs);
+        pointerButton(id, kButtonLeft, true, timeMs);
+        return;
+    }
+    if (!grabs_.empty() && !isInsideGrab(hit.surface)) {
+        dismissGrabs();
+        added.isSwallowed = true;
+        return;
+    }
+    sendTouchDown(added, hit, timeMs);
+}
+
+void Seat::touchMotion(WindowId id, int32_t touchId, double xPx, double yPx, uint32_t timeMs) {
+    TouchPoint* point = findTouch(id, touchId);
+    if (!point || point->isSwallowed) return;
+    if (point->isEmulated) return pointerMotion(id, xPx, yPx, timeMs);
+    Window* window = server_.findWindow(id);
+    std::optional<Hit> local = window ? localTo(*window, point->surface, xPx, yPx) : std::nullopt;
+    if (!local) return;
+    forTouches(point->surface->client(), [&](wl_resource* r) {
+        wl_touch_send_motion(r, timeMs, touchId, wl_fixed_from_double(local->x), wl_fixed_from_double(local->y));
+    });
+    markTouchFrame(point->surface->client());
+}
+
+void Seat::touchUp(WindowId id, int32_t touchId, uint32_t timeMs) {
+    TouchPoint* point = findTouch(id, touchId);
+    if (!point) return;
+    TouchPoint ended = *point;
+    std::erase_if(touchPoints_, [&](const TouchPoint& p) { return p.window == id && p.id == touchId; });
+    if (ended.isSwallowed) return;
+    if (ended.isEmulated) return pointerButton(id, kButtonLeft, false, timeMs);
+    uint32_t serial = server_.nextSerial();
+    forTouches(ended.surface->client(), [&](wl_resource* r) { wl_touch_send_up(r, serial, timeMs, touchId); });
+    markTouchFrame(ended.surface->client());
+}
+
+void Seat::touchFrame() {
+    for (wl_client* client : touchFrameClients_) forTouches(client, wl_touch_send_frame);
+    touchFrameClients_.clear();
+}
+
+// wl_touch.cancel ends every finger of the client, so its fingers on other windows go too.
+void Seat::touchCancel(WindowId id) {
+    std::vector<wl_client*> cancelled;
+    for (const TouchPoint& point : touchPoints_) {
+        if (point.window != id || point.isSwallowed) continue;
+        if (point.isEmulated) {
+            pointerButton(id, kButtonLeft, false, server_.nowMs());
+            continue;
+        }
+        if (std::find(cancelled.begin(), cancelled.end(), point.surface->client()) == cancelled.end())
+            cancelled.push_back(point.surface->client());
+    }
+    std::erase_if(touchPoints_, [&](const TouchPoint& p) {
+        bool isCancelled = p.surface && std::find(cancelled.begin(), cancelled.end(), p.surface->client()) != cancelled.end();
+        return p.window == id || (isCancelled && !p.isEmulated);
+    });
+    for (wl_client* client : cancelled) forTouches(client, wl_touch_send_cancel);
+    std::erase_if(touchFrameClients_, [&](wl_client* c) { return std::find(cancelled.begin(), cancelled.end(), c) != cancelled.end(); });
 }
 
 }  // namespace pcwl

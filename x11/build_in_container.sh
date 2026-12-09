@@ -12,7 +12,7 @@ dnf -y -q builddep xorg-x11-server-Xwayland >/dev/null
 dnf -y -q install xwayland-satellite xkbcomp xkeyboard-config dbus-daemon >/dev/null
 # Mesa for Xwayland's glamor (GPU drawing, DRI3, GLX): EGL through glvnd, GBM and every Gallium driver.
 dnf -y -q install mesa-dri-drivers mesa-libEGL mesa-libgbm libglvnd-egl >/dev/null
-# pc-tray (sd-bus and a Wayland client) and pc-tray-x11 (xcb).
+# pc-tray (sd-bus and a Wayland client), pc-tray-x11 (xcb) and pc-notifications (sd-bus).
 dnf -y -q install gcc-c++ make pkgconf-pkg-config systemd-devel wayland-devel libxcb-devel >/dev/null
 
 build_xwayland() {
@@ -47,9 +47,9 @@ EOF
 	gcc -O2 -Wall -Werror -o "$OUT/bin/Xwayland" /build/launcher.c
 }
 
-# The tray of every container session. /src is read-only: it builds in /build.
+# The tray and the notifications of every container session. /src is read-only: it builds in /build.
 build_tray() {
-	for program in pc-tray pc-tray-x11; do
+	for program in pc-tray pc-tray-x11 pc-notifications; do
 		make -C "/src/$program" PROTOCOL_DIR=/protocol OUT="/build/$program"
 		install -D -m 755 "/build/$program/$program" "$OUT/bin/$program"
 	done
@@ -108,3 +108,5 @@ copy_libraries
 # Before patchelf: strip rewrites the sections patchelf moved, and the loader then finds no symbol versions.
 strip --strip-unneeded "$OUT"/bin/* 2>/dev/null || true
 point_at_the_bundle
+# Scripts after the ELF steps: patchelf refuses them. xdg-open sends links and files to Android.
+install -m 755 /src/xdg-open "$OUT/bin/xdg-open"

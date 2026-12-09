@@ -16,8 +16,11 @@
 #include "android/egl_formats.h"
 #include "android/presenter.h"
 #include "core/keymap.h"
+#include "wl/activation.h"
+#include "wl/gestures.h"
 #include "wl/seat.h"
 #include "wl/selection.h"
+#include "wl/tablet.h"
 #include "wl/tray.h"
 
 namespace pcwl {
@@ -29,6 +32,9 @@ JavaVM* gVm = nullptr;
 jclass gClass = nullptr;
 std::mutex gMutex;
 std::unique_ptr<Compositor> gCompositor;
+// What nativeSetInputDevices last said, for a compositor started after it.
+bool gHasTouchScreen = false;
+bool gHasStylus = false;
 
 struct Callbacks {
     jmethodID mapped, changed, unmapped, request, drag, cursor, lock, trayItem, trayRemoved, clipboard;
@@ -222,7 +228,11 @@ jstring nativeStart(JNIEnv* env, jclass, jstring socketRoot, jint user, jfloat d
     options.config.repeatDelayMs = repeatDelay;
     std::string error;
     gCompositor = Compositor::start(options, gBridge, error);
-    return gCompositor ? nullptr : env->NewStringUTF(error.c_str());
+    if (!gCompositor) return env->NewStringUTF(error.c_str());
+    bool hasTouchScreen = gHasTouchScreen;
+    bool hasStylus = gHasStylus;
+    gCompositor->post([=](Server& server, Presenter&) { server.seat().setInputDevices(hasTouchScreen, hasStylus); });
+    return nullptr;
 }
 
 void nativeStop(JNIEnv*, jclass) {
@@ -304,6 +314,84 @@ void nativeKey(JNIEnv*, jclass, jint window, jint code, jboolean isPressed, jlon
     });
 }
 
+// A touch screen finger (WaylandView's TOUCH_* codes index this table).
+using TouchHandler = void (*)(Seat& seat, WindowId window, int32_t id, double x, double y, uint32_t timeMs);
+const TouchHandler kTouchActions[] = {
+    [](Seat& s, WindowId w, int32_t id, double x, double y, uint32_t t) { s.touchDown(w, id, x, y, t); },
+    [](Seat& s, WindowId w, int32_t id, double x, double y, uint32_t t) { s.touchMotion(w, id, x, y, t); },
+    [](Seat& s, WindowId w, int32_t id, double, double, uint32_t t) { s.touchUp(w, id, t); },
+    [](Seat& s, WindowId, int32_t, double, double, uint32_t) { s.touchFrame(); },
+    [](Seat& s, WindowId w, int32_t, double, double, uint32_t) { s.touchCancel(w); },
+};
+
+void nativeTouch(JNIEnv*, jclass, jint window, jint action, jint id, jfloat x, jfloat y, jlong timeMs) {
+    if (action < 0 || size_t(action) >= sizeof kTouchActions / sizeof kTouchActions[0]) return;
+    TouchHandler handler = kTouchActions[action];
+    post([=](Server& server, Presenter&) { handler(server.seat(), WindowId(window), id, x, y, uint32_t(timeMs)); });
+}
+
+bool isGestureKind(jint kind) { return kind >= 0 && kind <= jint(GestureKind::Hold); }
+
+void nativeGestureBegin(JNIEnv*, jclass, jint window, jint kind, jint fingers, jlong timeMs) {
+    if (!isGestureKind(kind)) return;
+    post([=](Server& server, Presenter&) {
+        server.seat().gestures().begin(WindowId(window), GestureKind(kind), uint32_t(fingers), uint32_t(timeMs));
+    });
+}
+
+// Indexed by GestureKind: a hold has no updates.
+using GestureUpdate = void (*)(Gestures& g, WindowId window, double dx, double dy, double scale, double rotation,
+                               uint32_t timeMs);
+const GestureUpdate kGestureUpdates[] = {
+    [](Gestures& g, WindowId w, double dx, double dy, double, double, uint32_t t) { g.swipeUpdate(w, dx, dy, t); },
+    [](Gestures& g, WindowId w, double dx, double dy, double scale, double rotation, uint32_t t) {
+        g.pinchUpdate(w, dx, dy, scale, rotation, t);
+    },
+    [](Gestures&, WindowId, double, double, double, double, uint32_t) {},
+};
+
+void nativeGestureUpdate(JNIEnv*, jclass, jint window, jint kind, jfloat dx, jfloat dy, jfloat scale, jfloat rotation,
+                         jlong timeMs) {
+    if (!isGestureKind(kind)) return;
+    GestureUpdate update = kGestureUpdates[kind];
+    post([=](Server& server, Presenter&) {
+        update(server.seat().gestures(), WindowId(window), dx, dy, scale, rotation, uint32_t(timeMs));
+    });
+}
+
+void nativeGestureEnd(JNIEnv*, jclass, jint window, jint kind, jboolean isCancelled, jlong timeMs) {
+    if (!isGestureKind(kind)) return;
+    post([=](Server& server, Presenter&) {
+        server.seat().gestures().end(WindowId(window), GestureKind(kind), isCancelled, uint32_t(timeMs));
+    });
+}
+
+bool isToolKind(jint tool) { return tool >= 0 && tool <= jint(ToolKind::Eraser); }
+
+void nativeTool(JNIEnv*, jclass, jint window, jint tool, jfloat x, jfloat y, jboolean isDown, jfloat pressure,
+                jfloat distance, jfloat tiltX, jfloat tiltY, jint buttons, jlong timeMs) {
+    if (!isToolKind(tool)) return;
+    ToolSample sample{x, y, bool(isDown), pressure, distance, tiltX, tiltY, uint32_t(buttons)};
+    post([=](Server& server, Presenter&) {
+        server.seat().tablet().toolSample(WindowId(window), ToolKind(tool), sample, uint32_t(timeMs));
+    });
+}
+
+void nativeToolOut(JNIEnv*, jclass, jint window, jint tool, jlong timeMs) {
+    if (!isToolKind(tool)) return;
+    post([=](Server& server, Presenter&) {
+        server.seat().tablet().toolOut(WindowId(window), ToolKind(tool), uint32_t(timeMs));
+    });
+}
+
+void nativeSetInputDevices(JNIEnv*, jclass, jboolean hasTouchScreen, jboolean hasStylus) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    gHasTouchScreen = hasTouchScreen;
+    gHasStylus = hasStylus;
+    if (!gCompositor) return;
+    gCompositor->post([=](Server& server, Presenter&) { server.seat().setInputDevices(hasTouchScreen, hasStylus); });
+}
+
 // Five ints per key: evdev code, then the four levels; bit 31 marks a dead key (combining accent).
 void nativeSetKeymap(JNIEnv* env, jclass, jintArray table) {
     jsize length = env->GetArrayLength(table);
@@ -354,6 +442,12 @@ void nativeSetClip(JNIEnv* env, jclass, jint kind, jbyteArray data) {
     });
 }
 
+// A token Android made for a click on a Linux notification (LinuxNotifications): the app raises its window
+// with it, as with a token it asked for.
+void nativeAddActivationToken(JNIEnv* env, jclass, jstring token) {
+    post([text = stringOf(env, token)](Server& server, Presenter&) mutable { server.activation().tokens().add(std::move(text)); });
+}
+
 const JNINativeMethod kMethods[] = {
     {"nativeStart", "(Ljava/lang/String;IFIIILjava/lang/String;II)Ljava/lang/String;", reinterpret_cast<void*>(nativeStart)},
     {"nativeStop", "()V", reinterpret_cast<void*>(nativeStop)},
@@ -374,6 +468,14 @@ const JNINativeMethod kMethods[] = {
     {"nativeSetDensity", "(F)V", reinterpret_cast<void*>(nativeSetDensity)},
     {"nativeTrayAction", "(III)V", reinterpret_cast<void*>(nativeTrayAction)},
     {"nativeSetClip", "(I[B)V", reinterpret_cast<void*>(nativeSetClip)},
+    {"nativeTouch", "(IIIFFJ)V", reinterpret_cast<void*>(nativeTouch)},
+    {"nativeGestureBegin", "(IIIJ)V", reinterpret_cast<void*>(nativeGestureBegin)},
+    {"nativeGestureUpdate", "(IIFFFFJ)V", reinterpret_cast<void*>(nativeGestureUpdate)},
+    {"nativeGestureEnd", "(IIZJ)V", reinterpret_cast<void*>(nativeGestureEnd)},
+    {"nativeTool", "(IIFFZFFFFIJ)V", reinterpret_cast<void*>(nativeTool)},
+    {"nativeToolOut", "(IIJ)V", reinterpret_cast<void*>(nativeToolOut)},
+    {"nativeSetInputDevices", "(ZZ)V", reinterpret_cast<void*>(nativeSetInputDevices)},
+    {"nativeAddActivationToken", "(Ljava/lang/String;)V", reinterpret_cast<void*>(nativeAddActivationToken)},
 };
 
 }  // namespace

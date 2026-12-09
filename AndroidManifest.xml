@@ -17,6 +17,16 @@
     <uses-permission android:name="android.permission.READ_CLIPBOARD_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.SUPPRESS_CLIPBOARD_ACCESS_NOTIFICATION" />
 
+    <!-- The containers' notifications, each headed by its Linux app's name instead of this app's. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SUBSTITUTE_NOTIFICATION_APP_NAME" />
+
+    <!-- Linux apps made for a terminal open in a new Terminal tab (PcTerminal's RunActivity). -->
+    <uses-permission android:name="org.lineageos.pcterminal.permission.RUN" />
+
+    <!-- The containers' microphone (MicIn): recorded only while a Linux app captures, with Android's indicator. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- SystemUI shows the containers' tray icons through TrayService. -->
     <permission
         android:name="org.lineageos.pcwayland.permission.TRAY"
@@ -90,6 +100,200 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <!-- 40 holders in all: up to 600 Linux apps at the default 15 shortcuts per activity. ShortcutSync finds
+             every LinuxApps<n> alias by itself: add more here to hold more. -->
+        <activity-alias android:name=".LinuxApps8" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps9" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps10" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps11" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps12" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps13" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps14" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps15" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps16" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps17" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps18" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps19" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps20" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps21" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps22" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps23" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps24" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps25" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps26" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps27" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps28" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps29" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps30" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps31" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps32" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps33" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps34" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps35" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps36" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps37" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps38" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LinuxApps39" android:targetActivity=".AppsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- One per Linux window (xdg_toplevel), each in its own task. -->
         <activity
@@ -127,12 +331,165 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- Launcher3's jump list: LaunchActivity with one of the app's actions (EXTRA_ACTION). Only launchers
+             (ACCESS_SHORTCUTS) may start it, as they may start the shortcuts themselves. -->
+        <activity-alias
+            android:name=".LaunchAction"
+            android:targetActivity=".LaunchActivity"
+            android:exported="true"
+            android:permission="android.permission.ACCESS_SHORTCUTS" />
+
+        <!-- A Linux app's "App info" and "Uninstall", from Launcher3's menu (README, "Uninstalling"). -->
+        <activity
+            android:name=".LinuxAppInfoActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:permission="android.permission.ACCESS_SHORTCUTS">
+            <layout
+                android:defaultWidth="480dp"
+                android:defaultHeight="560dp" />
+        </activity>
+        <activity
+            android:name=".UninstallActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PcWayland.Invisible"
+            android:permission="android.permission.ACCESS_SHORTCUTS" />
+
+        <!-- Opens an Android file with a Linux app (README, "Open with Linux apps"). Files names the app
+             (EXTRA_SHORTCUT); Android's chooser reaches it through the aliases below. -->
+        <activity
+            android:name=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PcWayland.Invisible" />
+        <!-- One per major type, turned on by ShortcutSync while some Linux app opens files of it, so the
+             chooser offers "Linux app" only for types a Linux app takes. -->
+        <activity-alias
+            android:name=".OpenWithText"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithImage"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithAudio"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithVideo"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithApplication"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithFont"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="font/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".OpenWithModel"
+            android:targetActivity=".OpenWithActivity"
+            android:label="@string/open_with_label"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="model/*" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- A picture copied in a Linux app, handed to Android's clipboard as a content URI. -->
         <provider
             android:name=".ClipProvider"
             android:authorities="org.lineageos.pcwayland.clip"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- A file of the shared home a Linux app opens with xdg-open, for the Android app that shows it.
+             Exported without a permission: the compositor's uid (system) cannot grant URI permissions,
+             so each file is reachable only through a random token made for that request. -->
+        <!-- The Linux apps that open a file type, for Files' "Open with" (LinuxAppsProvider). -->
+        <provider
+            android:name=".LinuxAppsProvider"
+            android:authorities="org.lineageos.pcwayland.apps"
+            android:exported="true"
+            android:readPermission="android.permission.ACCESS_SHORTCUTS" />
+
+        <provider
+            android:name=".OpenProvider"
+            android:authorities="org.lineageos.pcwayland.open"
+            android:exported="true" />
 
         <service
             android:name=".CompositorService"
@@ -151,5 +508,10 @@
                 <action android:name="android.intent.action.USER_UNLOCKED" />
             </intent-filter>
         </receiver>
+
+        <!-- A click, a button or a dismissal of a Linux notification (LinuxNotifications' PendingIntents). -->
+        <receiver
+            android:name=".NotificationActionReceiver"
+            android:exported="false" />
     </application>
 </manifest>
