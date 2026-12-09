@@ -22,6 +22,9 @@ const std::map<uint64_t, std::function<bool(uint64_t)>> kAuxPlaneRules = {
      [](uint64_t m) { return kIntelAuxPlaneCodes.count(m & 0x00ffffffffffffffull) != 0; }},
 };
 
+// Wide-screen HD (1280x544) is HD as well.
+bool isHd(int32_t width, int32_t height) { return width >= 1280 || height >= 720; }
+
 }  // namespace
 
 uint32_t drmFormatOfShm(uint32_t shmFormat) {
@@ -40,6 +43,8 @@ const std::vector<FormatInfo>& knownFormats() {
         {kDrmAbgr2101010, kHalRgba1010102, false, 4, kDrmAbgr2101010},
         {kDrmXbgr2101010, kHalRgba1010102, true, 4, kDrmAbgr2101010},
         {kDrmAbgr16161616f, kHalRgbaFp16, false, 8, kDrmAbgr16161616f},
+        {kDrmNv12, kHalYcbcr420, true, 1, kDrmNv12, true},
+        {kDrmP010, kHalYcbcrP010, true, 2, kDrmP010, true},
     };
     return kFormats;
 }
@@ -50,6 +55,18 @@ std::optional<FormatInfo> findFormat(uint32_t drmFormat) {
                               [drmFormat](const FormatInfo& f) { return f.drmFormat == drmFormat; });
     if (found == formats.end()) return std::nullopt;
     return *found;
+}
+
+uint32_t planeCountOf(const FormatInfo& info) { return info.isYuv ? 2 : 1; }
+
+int32_t dataSpaceOf(uint32_t drmFormat, int32_t width, int32_t height) {
+    static const std::map<uint32_t, std::function<int32_t(int32_t, int32_t)>> kYuvSpaces = {
+        {kDrmNv12, [](int32_t w, int32_t h) { return isHd(w, h) ? kDataSpaceBt709 : kDataSpaceBt601; }},
+        {kDrmP010, [](int32_t, int32_t) { return kDataSpaceBt2020; }},
+    };
+    auto found = kYuvSpaces.find(drmFormat);
+    if (found == kYuvSpaces.end()) return kDataSpaceUnknown;
+    return found->second(width, height);
 }
 
 bool isSinglePlaneModifier(uint64_t modifier) {
@@ -67,7 +84,9 @@ std::vector<FormatModifier> importableFormats(const std::vector<FormatModifier>&
     auto add = [&out](FormatModifier fm) {
         if (!contains(out, fm)) out.push_back(fm);
     };
-    for (const FormatInfo& info : knownFormats()) add({info.drmFormat, kModLinear});
+    for (const FormatInfo& info : knownFormats()) {
+        if (!info.isYuv) add({info.drmFormat, kModLinear});
+    }
     for (const FormatModifier& fm : egl) {
         if (!findFormat(fm.format) || !isSinglePlaneModifier(fm.modifier)) continue;
         add(fm);

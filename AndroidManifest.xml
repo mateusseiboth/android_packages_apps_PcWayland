@@ -27,6 +27,11 @@
     <!-- The containers' microphone (MicIn): recorded only while a Linux app captures, with Android's indicator. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- The containers' portal (LinuxPortal): the screen stays on while a Linux app blocks idle, and a Linux
+         app's screenshot is Android's capture of the display. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.READ_FRAME_BUFFER" />
+
     <!-- SystemUI shows the containers' tray icons through TrayService. -->
     <permission
         android:name="org.lineageos.pcwayland.permission.TRAY"
@@ -357,6 +362,16 @@
             android:taskAffinity=""
             android:theme="@style/Theme.PcWayland.Invisible"
             android:permission="android.permission.ACCESS_SHORTCUTS" />
+
+        <!-- The portal's questions to the person (README, "Portals"): the document picker, a permission,
+             the print dialog. LinuxPortal starts it; it ends once answered. -->
+        <activity
+            android:name=".PortalActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation"
+            android:theme="@style/Theme.PcWayland.Invisible" />
 
         <!-- Opens an Android file with a Linux app (README, "Open with Linux apps"). Files names the app
              (EXTRA_SHORTCUT); Android's chooser reaches it through the aliases below. -->

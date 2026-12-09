@@ -28,6 +28,16 @@ class FileBridge(private val context: Context) {
         storagePathOf(uri)?.let { OpenWith.containerPathOf(it, storageRoots, home) }
             ?: uri.takeIf { it.scheme == "content" }?.let { copyIntoStorage(it, home) }
 
+    /**
+     * A new file [name] of [type] in the storage's [folder] (made when missing): its document, and its path
+     * inside a container whose user's home is [home]. Null when it could not be made.
+     */
+    fun createFile(folder: List<String>, type: String, name: String, home: String): Pair<Uri, String>? = runCatching {
+        val parent = createFolder(folder) ?: return null
+        val document = DocumentsContract.createDocument(context.contentResolver, parent, type, OpenWith.safeNameOf(name)) ?: return null
+        document to "$home/${DocumentsContract.getDocumentId(document).substringAfter(':')}"
+    }.onFailure { Log.w(TAG, "new file for a Linux app: ${it.message}") }.getOrNull()
+
     private fun storagePathOf(uri: Uri): String? = PATH_READERS[uri.scheme]?.invoke(this, uri)
 
     private fun pathOfContent(uri: Uri): String? {

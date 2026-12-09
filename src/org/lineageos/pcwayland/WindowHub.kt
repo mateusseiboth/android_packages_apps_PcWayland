@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import org.lineageos.pcwayland.core.Bounds
+import org.lineageos.pcwayland.core.TextFieldReport
 import org.lineageos.pcwayland.core.WindowPlacement
 import org.lineageos.pcwayland.core.WindowRequest
 
@@ -89,12 +90,24 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         records[window]?.activity?.startDrag(edges)
     }
 
+    override fun onWindowSized(window: Int, width: Int, height: Int, frameWidth: Int, frameHeight: Int) {
+        records[window]?.activity?.onClientSized(width, height, frameWidth, frameHeight)
+    }
+
     override fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int, shape: Int) {
         records[window]?.activity?.view?.setCursor(pixels, width, height, surfaceWidth, surfaceHeight, hotX, hotY, shape)
     }
 
     override fun onPointerLock(window: Int, isLocked: Boolean) {
         records[window]?.activity?.view?.setPointerLocked(isLocked)
+    }
+
+    override fun onTextInput(window: Int, field: TextFieldReport) {
+        records[window]?.activity?.view?.onTextInput(field)
+    }
+
+    override fun onInputPanel(window: Int, isShown: Boolean) {
+        records[window]?.activity?.view?.onInputPanel(isShown)
     }
 
     private fun open(window: Int, record: Record) {

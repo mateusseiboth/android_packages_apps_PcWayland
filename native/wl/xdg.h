@@ -59,6 +59,9 @@ public:
     bool isSelfDecorated = false;  // decided when the scene learns of it
     bool hasAnnounced = false;  // the scene knows it (onWindowMapped sent)
     std::vector<NodeId> shownNodes;  // nodes the last frame carried
+    // The last Scene::onWindowSized (cleared on attach, so a new Activity hears it again).
+    Size sizedClientPx;
+    Size sizedFramePx;
 
 private:
     Server& server_;
@@ -128,6 +131,8 @@ public:
     void sendConfigureEvent(const Configure& configure);
     void onMapped();
     void onUnmapped();
+    // After each commit: tells the scene the size the client settled on (Scene::onWindowSized).
+    void reportSize();
     void sendClose();
     void setDecoration(wl_resource* decoration) {
         decoration_ = decoration;

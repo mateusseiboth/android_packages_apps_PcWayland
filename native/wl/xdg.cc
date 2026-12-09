@@ -365,6 +365,7 @@ void XdgSurface::onCommit(Surface& surface) {
          }},
     };
     kHandlers.at(result.action)(*this);
+    if (toplevel_) toplevel_->reportSize();
 }
 
 void XdgSurface::scheduleConfigure() {
@@ -597,6 +598,28 @@ void XdgToplevel::onUnmapped() {
     window_->hasAnnounced = false;
     window_->isAttached = false;
     xdg_->server().scene().onWindowUnmapped(window_->id());
+}
+
+// Only once the client has acked the newest configure and that one carried the window's current size:
+// before that, a smaller buffer is a client still catching up (an Android resize in progress), not its
+// choice. Detached windows are left alone (no Activity to resize).
+void XdgToplevel::reportSize() {
+    Window* w = window_.get();
+    if (!w || !w->hasAnnounced || !w->isAttached || !xdg_->isMapped()) return;
+    const XdgLifecycle& life = xdg_->life();
+    const Configure& acked = life.acked();
+    Size frame = w->logicalSize();
+    bool isSettled = life.hasAcked() && acked == life.lastSent() && Size{acked.width, acked.height} == frame;
+    if (!isSettled) return;
+    Rect geometry = xdg_->geometry();
+    double density = xdg_->server().config().density;
+    Size framePx{w->widthPx, w->heightPx};
+    bool isFilling = Size{geometry.w, geometry.h} == frame;
+    Size clientPx = isFilling ? framePx : Size{pixelsOf(geometry.w, density), pixelsOf(geometry.h, density)};
+    if (clientPx == w->sizedClientPx && framePx == w->sizedFramePx) return;
+    w->sizedClientPx = clientPx;
+    w->sizedFramePx = framePx;
+    xdg_->server().scene().onWindowSized(w->id(), clientPx, framePx);
 }
 
 void XdgToplevel::notifyChanged() {

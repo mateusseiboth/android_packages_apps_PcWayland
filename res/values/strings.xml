@@ -33,4 +33,9 @@
     <string name="uninstall_running">Uninstalling %1$s</string>
     <string name="uninstall_done">%1$s was uninstalled</string>
     <string name="uninstall_failed">Could not uninstall %1$s. Try again in Terminal.</string>
+    <string name="portal_choose_storage">Choose a place in this device\'s storage.</string>
+    <string name="portal_print_failed">This document cannot be printed.</string>
+    <string name="portal_print_job">Linux document</string>
+    <string name="portal_access_grant">Allow</string>
+    <string name="portal_access_deny">Deny</string>
 </resources>

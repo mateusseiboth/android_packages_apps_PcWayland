@@ -72,6 +72,21 @@ struct CursorImage {
     std::vector<uint32_t> pixels;  // 0xAARRGGBB, not premultiplied
 };
 
+// The text field a window's focused surface edits (zwp_text_input_v3), for Android's input method.
+struct TextInputReport {
+    bool isEnabled = false;
+    uint32_t hint = 0;     // zwp_text_input_v3.content_hint bits
+    uint32_t purpose = 0;  // zwp_text_input_v3.content_purpose
+    bool hasSurrounding = false;
+    std::string surrounding;  // UTF-8
+    int32_t cursor = 0;       // byte offsets in surrounding
+    int32_t anchor = 0;
+    std::optional<Rect> cursorPx;   // window pixels
+    bool canSubmit = false;         // the client takes the submit action
+    bool isChangedOutside = false;  // the text changed by other means than the input method
+    bool isNewField = false;        // an enable: what the input method knew of the field is gone
+};
+
 class Scene {
 public:
     virtual ~Scene() = default;
@@ -87,11 +102,20 @@ public:
     virtual void present(const WindowFrame& frame) = 0;
     virtual void onCursor(WindowId window, const std::optional<CursorImage>& image) = 0;
     virtual void onPointerLock(WindowId window, bool isLocked) = 0;
+    // The size the client settled on, once it has acked the configure carrying the window's size:
+    // another one when it keeps its own (a minimum size, a terminal's character grid, an app or an
+    // X11 window resizing itself). The Android window follows it, so no black band shows around the
+    // content. Both in Android pixels, equal when the client fills the window; sent when either changes.
+    virtual void onWindowSized(WindowId, Size /*clientPx*/, Size /*framePx*/) {}
     // A tray icon of a container's app (pc_tray_item_v1) was committed, or went away.
     virtual void onTrayItemChanged(TrayItemId, const TrayItemState&) {}
     virtual void onTrayItemRemoved(TrayItemId) {}
     // A Linux app copied something: Android's clipboard should hold it.
     virtual void onClipboard(ClipKind, const std::vector<uint8_t>&) {}
+    // The window's text field changed: enabled, its kind, its text or where its cursor is.
+    virtual void onTextInput(WindowId, const TextInputReport&) {}
+    // zwp_text_input_v3.show_input_panel and hide_input_panel: the on-screen keyboard.
+    virtual void onInputPanel(WindowId, bool /*isShown*/) {}
 };
 
 }  // namespace pcwl

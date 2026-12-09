@@ -32,7 +32,7 @@ the files it received, in order, and closes them once the line is handled. A mem
 gives its index among the line's fds (`"fd":0`). Files are read with `pread` from offset 0 (a memfd shares
 its offset with the sender). More than 16 files received without lines to take them closes the connection.
 
-Today only clients send files (pictures, as sealed memfds).
+Today only clients send files (pictures, as sealed memfds; the PDF of a print request).
 
 ## Messages
 
@@ -115,6 +115,43 @@ action, and closes the notification (`NotificationClosed`, reason 2) unless it i
 
 `{"type":"notifications.closed","id":7}`: the person dismissed it. The server forgets it and emits
 `NotificationClosed` with reason 2.
+
+## Service `portal`
+
+`x11/pc-portal`, the session bus's xdg-desktop-portal backend (`org.freedesktop.impl.portal.desktop.capivaos`),
+asks Android for what needs it (`src/LinuxPortal.kt`, `core/Portal.kt`). Requests carry an `id`, pc-portal's,
+unique on the connection; Android answers each request that waits for one with `portal.response` and the same
+`id`. pc-portal fails (response 2) every request of a connection that ended.
+
+### Android to client: `portal.settings`
+
+Sent after hello and whenever one changes: the Settings portal's `org.freedesktop.appearance`.
+
+`{"type":"portal.settings","color_scheme":1,"accent":"#6750a4","contrast":0}`
+
+- `color_scheme`: 1 dark mode, 2 light. `contrast`: 1 when Android's contrast is high, else 0.
+- `accent`: `#rrggbb`, Monet's `system_accent1_500` (pc-portal serves it as `(ddd)`).
+
+### Client to Android: requests
+
+| Type | Members | Android | Answer `paths` |
+| --- | --- | --- | --- |
+| `portal.open_file` | `home`, `title`, `multiple`, `directory`, `types` (mime types, `*/*` for any) | the document picker (`ACTION_OPEN_DOCUMENT`, or `ACTION_OPEN_DOCUMENT_TREE` for a folder) | the files in the shared home; a document of another provider is copied into `.cache/pc-wayland/open` first; a folder must be of the storage |
+| `portal.save_file` | `home`, `title`, `name`, `mime` (may be empty) | `ACTION_CREATE_DOCUMENT`, which makes the file | its path; a file made outside the storage is removed and the answer is 2 |
+| `portal.screenshot` | `home` | a capture of the display, saved as `Pictures/Screenshots/Screenshot_<date>-<time>.png` | that file |
+| `portal.print` | `title`, `fd` 0, `fds` 1: the PDF | Android's print dialog | none (1 when nothing was printed) |
+| `portal.access` | `app_id`, `title`, `subtitle`, `body`, `grant_label`, `deny_label` | a dialog; empty labels are Android's | none (0 granted, 1 denied) |
+| `portal.inhibit` | `idle`, `suspend`, `app_id`, `reason` | a wake lock: the screen stays on for `idle`, the device awake for `suspend` only | no answer |
+| `portal.uninhibit` | the `id` of the inhibit | releases it | no answer |
+
+`home` is the caller's `$HOME`, `/home/<user>`; anything else is refused. Paths are absolute, inside the
+container. A connection holds 32 wake locks at most; they all go when it ends, and pc-portal sends the ones
+it still holds again after the next hello.
+
+### Android to client: `portal.response`
+
+`{"type":"portal.response","id":4,"response":0,"paths":["/home/ana/Download/a.pdf"]}`: `response` is the
+portal's (0 done, 1 cancelled by the person, 2 failed).
 
 ## Adding a service
 

@@ -16,7 +16,8 @@ struct DmabufPlane {
     int fd;
     uint32_t offset;
     uint32_t stride;
-    uint64_t size;  // the plane's bytes: the fd size minus its offset, or up to the next plane
+    uint64_t size;  // the whole dmabuf's bytes, until setPlaneSizes makes them the plane's
+    uint64_t inode = 0;  // the dmabuf's: two fds of one dmabuf have the same
 };
 
 struct DmabufBuffer {
@@ -65,6 +66,10 @@ constexpr uint64_t kBoUseScanout = 1ull << 0;
 constexpr uint64_t kBoUseTexture = 1ull << 5;
 constexpr uint64_t kUsageGpuSampledImage = 1ull << 8;
 constexpr uint64_t kUsageComposerOverlay = 1ull << 11;
+
+// minigbm's plane sizes, from the dmabuf sizes: a plane runs up to the next plane when that one sits
+// at an offset in the same dmabuf, else to the end of its own dmabuf.
+void setPlaneSizes(std::vector<DmabufPlane>& planes);
 
 CrosHandle buildCrosHandle(const DmabufBuffer& buffer, const HandleExtras& extras);
 

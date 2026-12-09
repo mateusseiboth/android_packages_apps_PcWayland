@@ -3,6 +3,9 @@ package org.lineageos.pcwayland
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceControl
+import org.lineageos.pcwayland.core.CursorRect
+import org.lineageos.pcwayland.core.ImeEdit
+import org.lineageos.pcwayland.core.TextFieldReport
 import org.lineageos.pcwayland.core.TrayIcon
 import org.lineageos.pcwayland.core.TrayIconFormat
 import org.lineageos.pcwayland.core.TrayItem
@@ -21,10 +24,17 @@ object NativeCompositor {
         fun onWindowUnmapped(window: Int)
         fun onWindowRequest(window: Int, request: WindowRequest)
         fun onWindowDrag(window: Int, edges: Int)
+        // The size (pixels) the client settled on in a window of frameWidth x frameHeight pixels; the
+        // same size when it fills the window.
+        fun onWindowSized(window: Int, width: Int, height: Int, frameWidth: Int, frameHeight: Int)
         // A cursor image of width x height pixels shown at surfaceWidth x surfaceHeight logical, hotspot logical,
         // or (shape not 0) the wp_cursor_shape_device_v1.shape the client asked for, which has no image.
         fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int, shape: Int)
         fun onPointerLock(window: Int, isLocked: Boolean)
+        // The text field of the window's focused surface changed (zwp_text_input_v3), and the client asked
+        // for the on-screen keyboard to show or hide.
+        fun onTextInput(window: Int, field: TextFieldReport) {}
+        fun onInputPanel(window: Int, isShown: Boolean) {}
     }
 
     @Volatile
@@ -93,11 +103,35 @@ object NativeCompositor {
     fun onWindowDrag(window: Int, edges: Int) = onMain { onWindowDrag(window, edges) }
 
     @JvmStatic
+    fun onWindowSized(window: Int, width: Int, height: Int, frameWidth: Int, frameHeight: Int) =
+        onMain { onWindowSized(window, width, height, frameWidth, frameHeight) }
+
+    @JvmStatic
     fun onCursor(window: Int, pixels: IntArray?, width: Int, height: Int, surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int, shape: Int) =
         onMain { onCursor(window, pixels, width, height, surfaceWidth, surfaceHeight, hotX, hotY, shape) }
 
     @JvmStatic
     fun onPointerLock(window: Int, isLocked: Boolean) = onMain { onPointerLock(window, isLocked) }
+
+    /** The cursor rectangle is in window pixels, width -1 when the client sends none. */
+    @JvmStatic
+    fun onTextInput(
+        window: Int, isEnabled: Boolean, hint: Int, purpose: Int, surrounding: ByteArray?, cursor: Int, anchor: Int,
+        x: Int, y: Int, width: Int, height: Int, canSubmit: Boolean, isChangedOutside: Boolean, isNewField: Boolean,
+    ) {
+        val rect = CursorRect(x, y, width, height).takeIf { width >= 0 && height >= 0 }
+        val field = TextFieldReport(isEnabled, hint, purpose, surrounding, cursor, anchor, rect, canSubmit, isChangedOutside, isNewField)
+        onMain { onTextInput(window, field) }
+    }
+
+    @JvmStatic
+    fun onInputPanel(window: Int, isShown: Boolean) = onMain { onInputPanel(window, isShown) }
+
+    /** One step of Android's input method for [window]'s text field. */
+    fun sendImeEdit(window: Int, edit: ImeEdit) = nativeImeEdit(
+        window, edit.preedit?.encodeToByteArray(), edit.preeditCursor, edit.preeditCursor, edit.commit.encodeToByteArray(),
+        edit.deleteBefore, edit.deleteAfter, edit.isSubmit,
+    )
 
     @JvmStatic
     fun onTrayItem(
@@ -178,4 +212,10 @@ object NativeCompositor {
 
     /** An xdg_activation_v1 token made here (a click on a Linux notification), good once, as the compositor's. */
     @JvmStatic external fun nativeAddActivationToken(token: String)
+
+    /** zwp_text_input_v3 events and a done: a null [preedit] hides it; offsets and lengths are UTF-8 bytes. */
+    @JvmStatic external fun nativeImeEdit(
+        window: Int, preedit: ByteArray?, cursorBegin: Int, cursorEnd: Int, commit: ByteArray, deleteBefore: Int,
+        deleteAfter: Int, isSubmit: Boolean,
+    )
 }

@@ -158,6 +158,10 @@ void Presenter::onWindowRequest(WindowId window, WindowRequest request) { bridge
 
 void Presenter::onWindowDrag(WindowId window, uint32_t edges) { bridge_.onWindowDrag(window, edges); }
 
+void Presenter::onWindowSized(WindowId window, Size clientPx, Size framePx) {
+    bridge_.onWindowSized(window, clientPx, framePx);
+}
+
 void Presenter::onCursor(WindowId window, const std::optional<CursorImage>& image) { bridge_.onCursor(window, image); }
 
 void Presenter::onTrayItemChanged(TrayItemId item, const TrayItemState& state) {
@@ -167,6 +171,10 @@ void Presenter::onTrayItemChanged(TrayItemId item, const TrayItemState& state) {
 void Presenter::onTrayItemRemoved(TrayItemId item) { bridge_.onTrayItemRemoved(item); }
 
 void Presenter::onClipboard(ClipKind kind, const std::vector<uint8_t>& bytes) { bridge_.onClipboard(kind, bytes); }
+
+void Presenter::onTextInput(WindowId window, const TextInputReport& report) { bridge_.onTextInput(window, report); }
+
+void Presenter::onInputPanel(WindowId window, bool isShown) { bridge_.onInputPanel(window, isShown); }
 
 void Presenter::onPointerLock(WindowId window, bool isLocked) { bridge_.onPointerLock(window, isLocked); }
 
@@ -281,6 +289,9 @@ void Presenter::placeNode(ASurfaceTransaction* t, Node& node, const NodeState& s
     bool isOpaque = info && info->isOpaque;
     ASurfaceTransaction_setBufferTransparency(
         t, node.content, isOpaque ? ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE : ASURFACE_TRANSACTION_TRANSPARENCY_TRANSLUCENT);
+    // Set on every buffer: a surface that goes from video (YUV) back to RGB returns to unknown (sRGB).
+    int32_t dataSpace = dataSpaceOf(state.buffer->drmFormat(), state.buffer->width(), state.buffer->height());
+    ASurfaceTransaction_setBufferDataSpace(t, node.content, static_cast<ADataSpace>(dataSpace));
 }
 
 void Presenter::watchFrame(ASurfaceTransaction* t, uint64_t frameId) {

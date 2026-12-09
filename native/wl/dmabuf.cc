@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstring>
@@ -56,6 +57,8 @@ std::optional<DmabufBuffer> takeBuffer(Params* p, int32_t width, int32_t height,
         if (!plane) break;
         off_t size = lseek(plane->fd, 0, SEEK_END);
         plane->size = size > 0 ? uint64_t(size) : 0;
+        struct stat st {};
+        plane->inode = fstat(plane->fd, &st) == 0 ? uint64_t(st.st_ino) : 0;
         buffer.planes.push_back(*plane);
     }
     size_t count = buffer.planes.size();

@@ -25,7 +25,7 @@ import org.lineageos.pcwayland.core.OpenRequest
  * Keeps the compositor serving /data/misc/pc-wayland/<user>/wayland-0 while the user is logged in, sends
  * it the keyboard layout and the density, plays and records the containers' sound pipes next to it
  * ([AudioHub]), sends Android's settings to the containers ([SettingsSync]), opens in Android
- * what their xdg-open writes into the open FIFO, serves their bridge to Android (BRIDGE.md: notifications),
+ * what their xdg-open writes into the open FIFO, serves their bridge to Android (BRIDGE.md: notifications and the portal),
  * and keeps the launcher's Linux apps up to date.
  */
 class CompositorService : Service() {
@@ -37,7 +37,7 @@ class CompositorService : Service() {
     private val audio by lazy { AudioHub(this, AudioOutFormat.dirPath(SOCKET_ROOT, userId())) }
     private val settingsSync by lazy { SettingsSync(this) }
     private val openRequests by lazy { OpenRequests(this, OpenRequest.fifoPath(SOCKET_ROOT, userId())) }
-    private val bridge by lazy { LinuxBridgeService(Bridge.socketPath(SOCKET_ROOT, userId()), userId(), listOf(app.notifications)) }
+    private val bridge by lazy { LinuxBridgeService(Bridge.socketPath(SOCKET_ROOT, userId()), userId(), listOf(app.notifications, app.portal)) }
 
     override fun onCreate() {
         super.onCreate()
@@ -53,6 +53,7 @@ class CompositorService : Service() {
         super.onConfigurationChanged(newConfig)
         if (isServing) NativeCompositor.nativeSetDensity(resources.displayMetrics.density)
         settingsSync.onConfigurationChanged()
+        app.portal.onConfigurationChanged()
     }
 
     override fun onDestroy() {

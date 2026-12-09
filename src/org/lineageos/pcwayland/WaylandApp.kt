@@ -16,6 +16,9 @@ class WaylandApp : Application() {
     /** The containers' notifications (a service of the bridge, which CompositorService serves). */
     val notifications by lazy { LinuxNotifications(this) }
 
+    /** The containers' xdg-desktop-portal backend (another service of the bridge). */
+    val portal by lazy { LinuxPortal(this) }
+
     override fun onCreate() {
         super.onCreate()
         windows = WindowHub(this)

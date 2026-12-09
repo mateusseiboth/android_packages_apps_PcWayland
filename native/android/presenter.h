@@ -36,12 +36,15 @@ public:
     void onWindowUnmapped(WindowId window) override;
     void onWindowRequest(WindowId window, WindowRequest request) override;
     void onWindowDrag(WindowId window, uint32_t edges) override;
+    void onWindowSized(WindowId window, Size clientPx, Size framePx) override;
     void present(const WindowFrame& frame) override;
     void onCursor(WindowId window, const std::optional<CursorImage>& image) override;
     void onPointerLock(WindowId window, bool isLocked) override;
     void onTrayItemChanged(TrayItemId item, const TrayItemState& state) override;
     void onTrayItemRemoved(TrayItemId item) override;
     void onClipboard(ClipKind kind, const std::vector<uint8_t>& bytes) override;
+    void onTextInput(WindowId window, const TextInputReport& report) override;
+    void onInputPanel(WindowId window, bool isShown) override;
 
     // Runs `then` on the compositor thread once the sync_file `fence` signals (at once for -1).
     void afterFence(int fence, std::function<void()> then);

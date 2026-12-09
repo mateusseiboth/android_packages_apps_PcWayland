@@ -1,5 +1,6 @@
 package org.lineageos.pcwayland.core
 
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -34,6 +35,16 @@ object WindowPlacement {
         val left = ((parent.left + parent.right - w) / 2).coerceIn(display.left, display.right - w)
         val top = ((parent.top + parent.bottom - h) / 2).coerceIn(display.top, display.bottom - h)
         return Bounds(left, top, left + w, top + h)
+    }
+
+    /**
+     * [task] with its content [dw] x [dh] pixels larger (smaller when negative): the top left corner
+     * stays, and the size stays within [display].
+     */
+    fun resizedBy(task: Bounds, dw: Int, dh: Int, display: Bounds): Bounds {
+        val width = (task.right - task.left + dw).coerceIn(1, max(1, display.right - display.left))
+        val height = (task.bottom - task.top + dh).coerceIn(1, max(1, display.bottom - display.top))
+        return Bounds(task.left, task.top, task.left + width, task.top + height)
     }
 
     /**

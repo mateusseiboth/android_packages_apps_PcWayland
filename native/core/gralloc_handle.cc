@@ -4,6 +4,14 @@
 
 namespace pcwl {
 
+void setPlaneSizes(std::vector<DmabufPlane>& planes) {
+    for (size_t i = 0; i < planes.size(); i++) {
+        bool isNextInThisDmabuf = i + 1 < planes.size() && planes[i + 1].offset != 0;
+        uint64_t end = isNextInThisDmabuf ? planes[i + 1].offset : planes[i].size;
+        planes[i].size = end > planes[i].offset ? end - planes[i].offset : 0;
+    }
+}
+
 CrosHandle buildCrosHandle(const DmabufBuffer& buffer, const HandleExtras& extras) {
     CrosHandle handle{};
     CrosHandleBody& b = handle.body;

@@ -81,7 +81,7 @@ AHardwareBuffer* importDmabuf(const Buffer& buffer, BufferIds& ids) {
     int metadataFd = createMetadataRegion();
     if (metadataFd < 0) return nullptr;
     DmabufBuffer planes = buffer.dmabuf();
-    for (DmabufPlane& plane : planes.planes) plane.size -= plane.offset;
+    setPlaneSizes(planes.planes);
     CrosHandle handle = buildCrosHandle(planes, {ids.next(), metadataFd, kMetadataRegionSize});
     native_handle_t* nh = nativeHandleOf(handle);
     AHardwareBuffer_Desc desc{};
@@ -100,6 +100,9 @@ AHardwareBuffer* importDmabuf(const Buffer& buffer, BufferIds& ids) {
                           buffer.width(), buffer.height(), buffer.drmFormat(),
                           static_cast<unsigned long long>(planes.modifier), error);
     if (error != 0) return nullptr;
+    // Mesa converts YUV with the dataspace in minigbm's metadata (BT.601 when it is unknown).
+    int32_t dataSpace = dataSpaceOf(buffer.drmFormat(), buffer.width(), buffer.height());
+    if (dataSpace != kDataSpaceUnknown) AHardwareBuffer_setDataSpace(out, static_cast<ADataSpace>(dataSpace));
     if (!isSampleable(out)) {
         ALOGW("dmabuf %dx%d format 0x%x modifier 0x%llx: the GPU cannot sample it, not shown",
               buffer.width(), buffer.height(), buffer.drmFormat(), static_cast<unsigned long long>(planes.modifier));

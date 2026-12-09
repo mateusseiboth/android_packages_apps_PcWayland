@@ -33,4 +33,9 @@
     <string name="uninstall_running">Desinstalando %1$s</string>
     <string name="uninstall_done">%1$s foi desinstalado</string>
     <string name="uninstall_failed">Não foi possível desinstalar %1$s. Tente de novo no Terminal.</string>
+    <string name="portal_choose_storage">Escolha um local no armazenamento deste dispositivo.</string>
+    <string name="portal_print_failed">Não é possível imprimir este documento.</string>
+    <string name="portal_print_job">Documento do Linux</string>
+    <string name="portal_access_grant">Permitir</string>
+    <string name="portal_access_deny">Negar</string>
 </resources>

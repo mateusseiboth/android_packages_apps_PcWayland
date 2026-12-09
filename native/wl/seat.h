@@ -2,7 +2,7 @@
 // MotionEvents and KeyEvents. Also zwp_relative_pointer_manager_v1 1 and zwp_pointer_constraints_v1 1
 // (locked pointers become Android pointer capture), wp_cursor_shape_manager_v1 2, cursor surfaces
 // (wl_pointer.set_cursor to PointerIcon) and xdg_popup grabs. Touchpad gestures are wl/gestures.cc, pens
-// wl/tablet.cc; text input is not here; the clipboard is wl/selection.cc.
+// wl/tablet.cc, text input (Android's input method) wl/text_input.cc; the clipboard is wl/selection.cc.
 #pragma once
 
 #include <wayland-server-core.h>
@@ -29,6 +29,7 @@ class CursorRole;
 class PointerConstraint;
 class Gestures;
 class Tablet;
+class TextInput;
 
 class Seat {
 public:
@@ -88,6 +89,7 @@ public:
     std::vector<CursorRole*>& cursors() { return cursors_; }
     Gestures& gestures() const { return *gestures_; }
     Tablet& tablet() const { return *tablet_; }
+    TextInput& textInput() const { return *textInput_; }
     uint32_t capabilities() const;
 
     // The surface under (x, y) logical of the window, coordinates local to it.
@@ -165,6 +167,7 @@ private:
 
     std::unique_ptr<Gestures> gestures_;
     std::unique_ptr<Tablet> tablet_;
+    std::unique_ptr<TextInput> textInput_;
 };
 
 }  // namespace pcwl

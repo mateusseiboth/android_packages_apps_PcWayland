@@ -6,6 +6,7 @@
 #include <log/log.h>
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -21,6 +22,7 @@
 #include "wl/seat.h"
 #include "wl/selection.h"
 #include "wl/tablet.h"
+#include "wl/text_input.h"
 #include "wl/tray.h"
 
 namespace pcwl {
@@ -37,7 +39,8 @@ bool gHasTouchScreen = false;
 bool gHasStylus = false;
 
 struct Callbacks {
-    jmethodID mapped, changed, unmapped, request, drag, cursor, lock, trayItem, trayRemoved, clipboard;
+    jmethodID mapped, changed, unmapped, request, drag, sized, cursor, lock, trayItem, trayRemoved, clipboard, textInput,
+        inputPanel;
 } gCallbacks;
 
 JNIEnv* envForThisThread() {
@@ -108,6 +111,13 @@ public:
         clearException(env);
     }
 
+    void onWindowSized(WindowId window, Size clientPx, Size framePx) override {
+        JNIEnv* env = envForThisThread();
+        env->CallStaticVoidMethod(gClass, gCallbacks.sized, jint(window), jint(clientPx.width), jint(clientPx.height),
+                                  jint(framePx.width), jint(framePx.height));
+        clearException(env);
+    }
+
     void onCursor(WindowId window, const std::optional<CursorImage>& image) override {
         JNIEnv* env = envForThisThread();
         jintArray pixels = nullptr;
@@ -172,6 +182,27 @@ public:
         env->CallStaticVoidMethod(gClass, gCallbacks.clipboard, jint(kind), data);
         clearException(env);
         env->DeleteLocalRef(data);
+    }
+
+    // The surrounding text goes as UTF-8 bytes (null when the client sends none), the cursor rectangle in
+    // window pixels (width -1 when the client sends none).
+    void onTextInput(WindowId window, const TextInputReport& report) override {
+        JNIEnv* env = envForThisThread();
+        jbyteArray surrounding = report.hasSurrounding ? bytesOf(env, report.surrounding) : nullptr;
+        Rect cursor = report.cursorPx.value_or(Rect{0, 0, -1, -1});
+        env->CallStaticVoidMethod(gClass, gCallbacks.textInput, jint(window), jboolean(report.isEnabled),
+                                  jint(report.hint), jint(report.purpose), surrounding, jint(report.cursor),
+                                  jint(report.anchor), jint(cursor.x), jint(cursor.y), jint(cursor.w), jint(cursor.h),
+                                  jboolean(report.canSubmit), jboolean(report.isChangedOutside),
+                                  jboolean(report.isNewField));
+        clearException(env);
+        if (surrounding) env->DeleteLocalRef(surrounding);
+    }
+
+    void onInputPanel(WindowId window, bool isShown) override {
+        JNIEnv* env = envForThisThread();
+        env->CallStaticVoidMethod(gClass, gCallbacks.inputPanel, jint(window), jboolean(isShown));
+        clearException(env);
     }
 
     void onThreadExit() override { gVm->DetachCurrentThread(); }
@@ -448,6 +479,29 @@ void nativeAddActivationToken(JNIEnv* env, jclass, jstring token) {
     post([text = stringOf(env, token)](Server& server, Presenter&) mutable { server.activation().tokens().add(std::move(text)); });
 }
 
+std::string utf8Of(JNIEnv* env, jbyteArray bytes) {
+    if (!bytes) return {};
+    jsize length = env->GetArrayLength(bytes);
+    std::string out(static_cast<size_t>(length), '\0');
+    env->GetByteArrayRegion(bytes, 0, length, reinterpret_cast<jbyte*>(out.data()));
+    return out;
+}
+
+// One step of Android's input method for the window's text field (WaylandView's InputConnection): a
+// null preedit hides it, byte offsets and lengths are UTF-8.
+void nativeImeEdit(JNIEnv* env, jclass, jint window, jbyteArray preedit, jint cursorBegin, jint cursorEnd,
+                   jbyteArray commit, jint deleteBefore, jint deleteAfter, jboolean isSubmit) {
+    ImeEdit edit;
+    if (preedit) edit.preedit = Preedit{utf8Of(env, preedit), cursorBegin, cursorEnd};
+    edit.commit = utf8Of(env, commit);
+    edit.deleteBefore = uint32_t(std::max(deleteBefore, 0));
+    edit.deleteAfter = uint32_t(std::max(deleteAfter, 0));
+    edit.isSubmit = isSubmit;
+    post([window, edit = std::move(edit)](Server& server, Presenter&) {
+        server.seat().textInput().sendEdit(WindowId(window), edit);
+    });
+}
+
 const JNINativeMethod kMethods[] = {
     {"nativeStart", "(Ljava/lang/String;IFIIILjava/lang/String;II)Ljava/lang/String;", reinterpret_cast<void*>(nativeStart)},
     {"nativeStop", "()V", reinterpret_cast<void*>(nativeStop)},
@@ -476,6 +530,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeToolOut", "(IIJ)V", reinterpret_cast<void*>(nativeToolOut)},
     {"nativeSetInputDevices", "(ZZ)V", reinterpret_cast<void*>(nativeSetInputDevices)},
     {"nativeAddActivationToken", "(Ljava/lang/String;)V", reinterpret_cast<void*>(nativeAddActivationToken)},
+    {"nativeImeEdit", "(I[BII[BIIZ)V", reinterpret_cast<void*>(nativeImeEdit)},
 };
 
 }  // namespace
@@ -495,11 +550,14 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.unmapped = env->GetStaticMethodID(gClass, "onWindowUnmapped", "(I)V");
     gCallbacks.request = env->GetStaticMethodID(gClass, "onWindowRequest", "(II)V");
     gCallbacks.drag = env->GetStaticMethodID(gClass, "onWindowDrag", "(II)V");
+    gCallbacks.sized = env->GetStaticMethodID(gClass, "onWindowSized", "(IIIII)V");
     gCallbacks.cursor = env->GetStaticMethodID(gClass, "onCursor", "(I[IIIIIIII)V");
     gCallbacks.lock = env->GetStaticMethodID(gClass, "onPointerLock", "(IZ)V");
     gCallbacks.trayItem = env->GetStaticMethodID(gClass, "onTrayItem", "(I[B[BIZIII[B[I[I[I[B)V");
     gCallbacks.trayRemoved = env->GetStaticMethodID(gClass, "onTrayItemRemoved", "(I)V");
     gCallbacks.clipboard = env->GetStaticMethodID(gClass, "onClipboard", "(I[B)V");
+    gCallbacks.textInput = env->GetStaticMethodID(gClass, "onTextInput", "(IZII[BIIIIIIZZZ)V");
+    gCallbacks.inputPanel = env->GetStaticMethodID(gClass, "onInputPanel", "(IZ)V");
     if (env->RegisterNatives(gClass, kMethods, jint(sizeof kMethods / sizeof kMethods[0])) != 0) return JNI_ERR;
     return JNI_VERSION_1_6;
 }

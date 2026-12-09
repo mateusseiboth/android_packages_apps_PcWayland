@@ -23,6 +23,7 @@ open class WindowActivity : Activity() {
     private var isStopped = false
     private var boundsBeforeMaximize: Bounds? = null
     private val task = TaskBounds(this)
+    private val fit = TaskFit(task, { view }, ::canResize)
     private val hub get() = (application as WaylandApp).windows
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,6 +70,7 @@ open class WindowActivity : Activity() {
     }
 
     override fun onDestroy() {
+        fit.stop()
         hub.detach(window, this)
         if (isFinishing && !isFinishingByClient && window != 0) hub.onClosedByUser(window)
         super.onDestroy()
@@ -103,6 +105,10 @@ open class WindowActivity : Activity() {
         )
         handlers.getValue(request)()
     }
+
+    /** The client settled on [width] x [height] pixels in a window of [frameWidth] x [frameHeight]. */
+    fun onClientSized(width: Int, height: Int, frameWidth: Int, frameHeight: Int) =
+        fit.onSized(width, height, frameWidth, frameHeight)
 
     /** The client's own title bar moves or resizes the window (xdg_toplevel.move and resize). */
     fun startDrag(edges: Int) {
@@ -146,6 +152,9 @@ open class WindowActivity : Activity() {
         bars.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (isHidden) bars.hide(WindowInsets.Type.systemBars()) else bars.show(WindowInsets.Type.systemBars())
     }
+
+    // A freeform window the person can resize: a maximized or full screen one has the size it must.
+    private fun canResize() = isInMultiWindowMode && !isFullscreenRequested && !task.isMaximized()
 
     private fun sendStates() {
         val isFullscreen = isFullscreenRequested && !isInMultiWindowMode

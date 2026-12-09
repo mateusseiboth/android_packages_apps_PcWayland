@@ -8,9 +8,12 @@ import android.view.MotionEvent
 import android.view.PointerIcon
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import kotlin.math.roundToInt
 import org.lineageos.pcwayland.core.PointerMapping
 import org.lineageos.pcwayland.core.StylusMapping
+import org.lineageos.pcwayland.core.TextFieldReport
 
 /**
  * The content of a Linux window. Its SurfaceView layer is the parent of the compositor's layers (one
@@ -32,6 +35,10 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     private var isPenDown = false
     private var penTool = StylusMapping.TOOL_PEN
     private val gestures = TouchpadGestures(window)
+    private val ime = WaylandIme(this, window)
+
+    /** The client's title bar is moving or resizing the window (TaskDrag). */
+    val isDragging: Boolean get() = drag != null
 
     init {
         // Above the Activity's own window: nothing of the window is drawn over the client's pixels.
@@ -127,6 +134,15 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     fun setPointerLocked(isLocked: Boolean) {
         if (isLocked) requestPointerCapture() else releasePointerCapture()
     }
+
+    /** The focused surface's text field (zwp_text_input_v3): while one is enabled, the view is a text editor. */
+    fun onTextInput(field: TextFieldReport) = ime.onTextInput(field)
+
+    fun onInputPanel(isShown: Boolean) = ime.onInputPanel(isShown)
+
+    override fun onCheckIsTextEditor() = ime.isEnabled
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? = ime.createConnection(outAttrs)
 
     /**
      * The client's own title bar asked to move or resize the window (xdg_toplevel.move or resize): the

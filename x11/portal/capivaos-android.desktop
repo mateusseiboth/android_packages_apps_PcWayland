@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Android
+Name[pt_BR]=Android
+Comment=Open in Android
+Comment[pt_BR]=Abrir no Android
+Exec=/run/pc-x11/bin/xdg-open %u
+NoDisplay=true
+Terminal=false
+MimeType=x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/mailto;

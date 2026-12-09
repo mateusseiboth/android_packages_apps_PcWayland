@@ -18,6 +18,7 @@
 #include "wl/server.h"
 #include "wl/surface.h"
 #include "wl/tablet.h"
+#include "wl/text_input.h"
 #include "wl/xdg.h"
 
 namespace pcwl {
@@ -330,6 +331,7 @@ Seat::Seat(Server& server) : server_(server) {
     setKeymap(buildKeymapText({}));
     gestures_ = std::make_unique<Gestures>(*this);
     tablet_ = std::make_unique<Tablet>(*this);
+    textInput_ = std::make_unique<TextInput>(*this);
 }
 
 Seat::~Seat() {
@@ -653,6 +655,7 @@ void Seat::setKeyboardSurface(Surface* surface) {
         });
     }
     keyboardFocus_ = surface;
+    if (!keyboardFocus_) textInput_->setFocus(nullptr, 0);
     if (!keyboardFocus_) return server_.selection().onKeyboardFocus(nullptr);
     wl_array keys;
     wl_array_init(&keys);
@@ -665,6 +668,7 @@ void Seat::setKeyboardSurface(Surface* surface) {
     sendModifiers(keyboardFocus_->client());
     // After wl_keyboard.enter, as the protocol wants.
     server_.selection().onKeyboardFocus(keyboardFocus_->client());
+    textInput_->setFocus(keyboardFocus_, keyboardWindow_);
 }
 
 void Seat::addPopupGrab(XdgPopup& popup) {
@@ -682,6 +686,7 @@ void Seat::onPopupUnmapped(XdgPopup& popup) {
 void Seat::onSurfaceGone(Surface& surface) {
     gestures_->onSurfaceGone(surface);
     tablet_->onSurfaceGone(surface);
+    textInput_->onSurfaceGone(surface);
     for (TouchPoint& point : touchPoints_) {
         if (!point.surface || !surface.isAncestorOf(point.surface)) continue;
         point.surface = nullptr;

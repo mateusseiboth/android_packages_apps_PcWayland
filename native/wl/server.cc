@@ -263,6 +263,8 @@ void Server::attachWindow(WindowId id, int32_t widthPx, int32_t heightPx) {
     window->widthPx = widthPx;
     window->heightPx = heightPx;
     window->shownNodes.clear();
+    window->sizedClientPx = {};
+    window->sizedFramePx = {};
     if (Surface* surface = window->surface()) outputs_->enterSurface(*surface);
     window->toplevel().xdg()->scheduleConfigure();
     if (window->isPresentable()) schedulePresent(*window);
