@@ -172,6 +172,12 @@ void Presenter::onTrayItemRemoved(TrayItemId item) { bridge_.onTrayItemRemoved(i
 
 void Presenter::onClipboard(ClipKind kind, const std::vector<uint8_t>& bytes) { bridge_.onClipboard(kind, bytes); }
 
+void Presenter::onDragStart(WindowId window, const DragStart& start) { bridge_.onDragStart(window, start); }
+
+void Presenter::onKeyMonitor(const std::string& container, const KeyReport& report) {
+    bridge_.onKeyMonitor(container, report);
+}
+
 void Presenter::onTextInput(WindowId window, const TextInputReport& report) { bridge_.onTextInput(window, report); }
 
 void Presenter::onInputPanel(WindowId window, bool isShown) { bridge_.onInputPanel(window, isShown); }

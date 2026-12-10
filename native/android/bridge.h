@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "wl/scene.h"
@@ -23,6 +24,8 @@ public:
     virtual void onTrayItemChanged(TrayItemId item, const TrayItemState& state) = 0;
     virtual void onTrayItemRemoved(TrayItemId item) = 0;
     virtual void onClipboard(ClipKind kind, const std::vector<uint8_t>& bytes) = 0;
+    virtual void onDragStart(WindowId window, const DragStart& start) = 0;
+    virtual void onKeyMonitor(const std::string& container, const KeyReport& report) = 0;
     virtual void onTextInput(WindowId window, const TextInputReport& report) = 0;
     virtual void onInputPanel(WindowId window, bool isShown) = 0;
     // The compositor thread is about to end (detach it from the VM).

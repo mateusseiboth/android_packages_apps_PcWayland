@@ -43,6 +43,8 @@ public:
     void onTrayItemChanged(TrayItemId item, const TrayItemState& state) override;
     void onTrayItemRemoved(TrayItemId item) override;
     void onClipboard(ClipKind kind, const std::vector<uint8_t>& bytes) override;
+    void onDragStart(WindowId window, const DragStart& start) override;
+    void onKeyMonitor(const std::string& container, const KeyReport& report) override;
     void onTextInput(WindowId window, const TextInputReport& report) override;
     void onInputPanel(WindowId window, bool isShown) override;
 

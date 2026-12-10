@@ -36,7 +36,7 @@ public:
 private:
     void sendSelectionTo(wl_resource* device);
 
-    Server& server_;
+    [[maybe_unused]] Server& server_;  // kept for the protocol handlers, like the other managers
     std::vector<wl_resource*> devices_;
     wl_client* focus_ = nullptr;
     wl_resource* source_ = nullptr;
