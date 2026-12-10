@@ -83,6 +83,13 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
             IconFile(transport.takeFd() ?: throw IOException("no icon fd"), reply["format"] as? String ?: "")
         }
 
+    /**
+     * Starts [container] (or only its missing session pieces) with [dns] as its name servers, so a Linux app opened
+     * from the launcher does not run with the resolv.conf of the last network. An empty [dns] leaves the file as it is.
+     */
+    fun start(container: String, dns: List<String>): DaemonResult<Unit> =
+        request(mapOf("cmd" to "start", "name" to container) + (if (dns.isEmpty()) emptyMap() else mapOf("dns" to dns))) { }
+
     /** Runs [argv] without a terminal, in [cwd] (null: the home). */
     fun exec(container: String, argv: List<String>, env: Map<String, String>, cwd: String? = null): DaemonResult<Long> {
         val fields = mapOf("cmd" to "exec", "name" to container, "argv" to argv, "env" to env, "pty" to false) +
