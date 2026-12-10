@@ -21,7 +21,11 @@ SourceRect sourceOf(const SurfaceContent& c) {
 
 int32_t outputScaleFor(double density) { return std::max(1, int32_t(std::ceil(density - 1e-3))); }
 
-uint32_t fractionalScaleFor(double density) { return uint32_t(std::lround(density * 120)); }
+// Never below 1: Chromium (and so every Electron app) clamps its Wayland scale to 1 (wl::ClampScale) but still
+// draws at the announced 0.9, so it never sends the wp_viewport destination and its window came out scaled twice,
+// smaller than the Android window and with the pointer off. At 1 clients draw in logical pixels and the surface is
+// scaled down like an integer buffer_scale one.
+uint32_t fractionalScaleFor(double density) { return uint32_t(std::lround(std::max(density, 1.0) * 120)); }
 
 Size logicalSizeOf(int32_t widthPx, int32_t heightPx, double density) {
     return {int32_t(std::lround(widthPx / density)), int32_t(std::lround(heightPx / density))};

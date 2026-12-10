@@ -154,7 +154,9 @@ One `ASurfaceTransaction` per frame of a window, with every surface of its tree 
   right after the copy.
 - Scale: the density is the scale between logical and pixel coordinates. `wp_fractional_scale_v1`
   announces it exactly (1.5 = 180/120) and `wp_viewporter` lets clients draw at that size; integer
-  `buffer_scale` clients are scaled with `ASurfaceTransaction_setScale` (`native/core/scale.cc`).
+  `buffer_scale` clients are scaled with `ASurfaceTransaction_setScale` (`native/core/scale.cc`). Below 1 (a
+  density override under 160 dpi) it announces 1: Chromium and Electron clamp their scale to 1 and then skip the
+  viewport destination, which drew their windows twice scaled; those windows are scaled down instead.
 - `wl_surface.frame` callbacks fire when SurfaceFlinger commits the frame (`setOnCommit`);
   `wp_presentation` feedback carries the present fence's time (`setOnComplete`). Windows nobody sees get
   their frame callbacks once a second.
