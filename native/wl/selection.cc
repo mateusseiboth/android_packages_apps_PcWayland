@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cerrno>
 
+#include "wl/primary_selection.h"
 #include "wl/server.h"
 
 namespace pcwl {
@@ -207,6 +208,7 @@ void Selection::removeDevice(wl_resource* device) { std::erase(devices_, device)
 
 void Selection::onKeyboardFocus(wl_client* client) {
     focus_ = client;
+    server_.primarySelection().onKeyboardFocus(client);
     for (wl_resource* device : devices_) {
         if (wl_resource_get_client(device) == focus_) sendSelectionTo(device);
     }
