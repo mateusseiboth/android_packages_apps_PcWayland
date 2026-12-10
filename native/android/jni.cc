@@ -10,6 +10,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "android/presenter.h"
 #include "core/keymap.h"
 #include "wl/activation.h"
+#include "wl/dnd.h"
 #include "wl/gestures.h"
 #include "wl/seat.h"
 #include "wl/selection.h"
@@ -40,7 +42,7 @@ bool gHasStylus = false;
 
 struct Callbacks {
     jmethodID mapped, changed, unmapped, request, drag, sized, cursor, lock, trayItem, trayRemoved, clipboard, textInput,
-        inputPanel;
+        inputPanel, dragStart;
 } gCallbacks;
 
 JNIEnv* envForThisThread() {
@@ -182,6 +184,26 @@ public:
         env->CallStaticVoidMethod(gClass, gCallbacks.clipboard, jint(kind), data);
         clearException(env);
         env->DeleteLocalRef(data);
+    }
+
+    // The types the app offers go as one string, newline separated; the text and the file list as bytes (null
+    // when the app does not offer them).
+    void onDragStart(WindowId window, const DragStart& start) override {
+        JNIEnv* env = envForThisThread();
+        std::string mimes;
+        for (const std::string& mime : start.mimes) mimes += mime + "\n";
+        jbyteArray mimeBytes = bytesOf(env, mimes);
+        auto bytesOrNull = [&](const std::optional<std::vector<uint8_t>>& value) -> jbyteArray {
+            if (!value) return nullptr;
+            return bytesOf(env, std::string(value->begin(), value->end()));
+        };
+        jbyteArray text = bytesOrNull(start.text);
+        jbyteArray uriList = bytesOrNull(start.uriList);
+        env->CallStaticVoidMethod(gClass, gCallbacks.dragStart, jint(window), mimeBytes, text, uriList);
+        clearException(env);
+        env->DeleteLocalRef(mimeBytes);
+        if (text) env->DeleteLocalRef(text);
+        if (uriList) env->DeleteLocalRef(uriList);
     }
 
     // The surrounding text goes as UTF-8 bytes (null when the client sends none), the cursor rectangle in
@@ -464,7 +486,7 @@ void nativeTrayAction(JNIEnv*, jclass, jint item, jint action, jint argument) {
 
 // Android's primary clip changed: kind is a ClipKind (NativeCompositor.ClipKind).
 void nativeSetClip(JNIEnv* env, jclass, jint kind, jbyteArray data) {
-    if (kind < 0 || kind > int(ClipKind::Image)) return;
+    if (kind < 0 || kind > int(ClipKind::Files)) return;
     jsize length = env->GetArrayLength(data);
     std::vector<uint8_t> bytes(static_cast<size_t>(length));
     env->GetByteArrayRegion(data, 0, length, reinterpret_cast<jbyte*>(bytes.data()));
@@ -473,18 +495,66 @@ void nativeSetClip(JNIEnv* env, jclass, jint kind, jbyteArray data) {
     });
 }
 
-// A token Android made for a click on a Linux notification (LinuxNotifications): the app raises its window
-// with it, as with a token it asked for.
-void nativeAddActivationToken(JNIEnv* env, jclass, jstring token) {
-    post([text = stringOf(env, token)](Server& server, Presenter&) mutable { server.activation().tokens().add(std::move(text)); });
-}
-
 std::string utf8Of(JNIEnv* env, jbyteArray bytes) {
     if (!bytes) return {};
     jsize length = env->GetArrayLength(bytes);
     std::string out(static_cast<size_t>(length), '\0');
     env->GetByteArrayRegion(bytes, 0, length, reinterpret_cast<jbyte*>(out.data()));
     return out;
+}
+
+// Drag and drop from Android's side (WaylandView's drag listener): where the drag is in a window, what it
+// offers (types joined by newlines; null during a Linux app's own drag), and the bytes of a drop.
+std::vector<uint8_t> bytesFrom(JNIEnv* env, jbyteArray array) {
+    jsize length = env->GetArrayLength(array);
+    std::vector<uint8_t> bytes(static_cast<size_t>(length));
+    env->GetByteArrayRegion(array, 0, length, reinterpret_cast<jbyte*>(bytes.data()));
+    return bytes;
+}
+
+std::vector<std::string> linesOf(const std::string& text) {
+    std::vector<std::string> lines;
+    size_t start = 0;
+    for (size_t end; (end = text.find('\n', start)) != std::string::npos; start = end + 1) {
+        if (end > start) lines.push_back(text.substr(start, end - start));
+    }
+    if (start < text.size()) lines.push_back(text.substr(start));
+    return lines;
+}
+
+void nativeDragOver(JNIEnv* env, jclass, jint window, jfloat x, jfloat y, jbyteArray mimes) {
+    std::vector<std::string> types = linesOf(utf8Of(env, mimes));
+    post([=, types = std::move(types)](Server& server, Presenter&) {
+        server.dnd().onOver(WindowId(window), x, y, types);
+    });
+}
+
+void nativeDragLeave(JNIEnv*, jclass) {
+    post([](Server& server, Presenter&) { server.dnd().onLeave(); });
+}
+
+void nativeDragDrop(JNIEnv* env, jclass, jint window, jfloat x, jfloat y, jbyteArray text, jbyteArray uriList) {
+    std::optional<std::vector<uint8_t>> textBytes;
+    std::optional<std::vector<uint8_t>> uriBytes;
+    if (text) textBytes = bytesFrom(env, text);
+    if (uriList) uriBytes = bytesFrom(env, uriList);
+    post([=, textBytes = std::move(textBytes), uriBytes = std::move(uriBytes)](Server& server, Presenter&) mutable {
+        server.dnd().onDrop(WindowId(window), x, y, std::move(textBytes), std::move(uriBytes));
+    });
+}
+
+void nativeDragEnd(JNIEnv*, jclass, jboolean isDropped) {
+    post([=](Server& server, Presenter&) { server.dnd().onEnded(isDropped); });
+}
+
+void nativeDragFailed(JNIEnv*, jclass) {
+    post([](Server& server, Presenter&) { server.dnd().onStartFailed(); });
+}
+
+// A token Android made for a click on a Linux notification (LinuxNotifications): the app raises its window
+// with it, as with a token it asked for.
+void nativeAddActivationToken(JNIEnv* env, jclass, jstring token) {
+    post([text = stringOf(env, token)](Server& server, Presenter&) mutable { server.activation().tokens().add(std::move(text)); });
 }
 
 // One step of Android's input method for the window's text field (WaylandView's InputConnection): a
@@ -530,6 +600,11 @@ const JNINativeMethod kMethods[] = {
     {"nativeToolOut", "(IIJ)V", reinterpret_cast<void*>(nativeToolOut)},
     {"nativeSetInputDevices", "(ZZ)V", reinterpret_cast<void*>(nativeSetInputDevices)},
     {"nativeAddActivationToken", "(Ljava/lang/String;)V", reinterpret_cast<void*>(nativeAddActivationToken)},
+    {"nativeDragOver", "(IFF[B)V", reinterpret_cast<void*>(nativeDragOver)},
+    {"nativeDragLeave", "()V", reinterpret_cast<void*>(nativeDragLeave)},
+    {"nativeDragDrop", "(IFF[B[B)V", reinterpret_cast<void*>(nativeDragDrop)},
+    {"nativeDragEnd", "(Z)V", reinterpret_cast<void*>(nativeDragEnd)},
+    {"nativeDragFailed", "()V", reinterpret_cast<void*>(nativeDragFailed)},
     {"nativeImeEdit", "(I[BII[BIIZ)V", reinterpret_cast<void*>(nativeImeEdit)},
 };
 
@@ -557,6 +632,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.trayRemoved = env->GetStaticMethodID(gClass, "onTrayItemRemoved", "(I)V");
     gCallbacks.clipboard = env->GetStaticMethodID(gClass, "onClipboard", "(I[B)V");
     gCallbacks.textInput = env->GetStaticMethodID(gClass, "onTextInput", "(IZII[BIIIIIIZZZ)V");
+    gCallbacks.dragStart = env->GetStaticMethodID(gClass, "onDragStart", "(I[B[B[B)V");
     gCallbacks.inputPanel = env->GetStaticMethodID(gClass, "onInputPanel", "(IZ)V");
     if (env->RegisterNatives(gClass, kMethods, jint(sizeof kMethods / sizeof kMethods[0])) != 0) return JNI_ERR;
     return JNI_VERSION_1_6;

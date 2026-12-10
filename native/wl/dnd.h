@@ -1,0 +1,95 @@
+// Drag and drop (wl_data_device.start_drag and the data device's enter, motion, leave and drop).
+//
+// Android carries every drag, as its own global drag (View.startDragAndDrop): the Linux windows are drop
+// targets of it, and Android apps are targets of a Linux drag. Two kinds meet here:
+//   - a Linux app's drag (a wl_data_source): the Linux windows under the drag get the source's own MIME types
+//     and read the data from the source; an Android app that takes the drop gets the text and file list read
+//     when the drag started (Scene::onDragStart);
+//   - an Android app's drag: the offer lists what the drag carries as text and files (text/uri-list), and the
+//     bytes arrive with the drop (onDrop), as Android hands them over only then.
+// Android reports where the drag is in window pixels; the surface under it is the target.
+#pragma once
+
+#include <wayland-server-core.h>
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace pcwl {
+
+class Server;
+class Surface;
+
+class Dnd {
+public:
+    explicit Dnd(Server& server);
+    ~Dnd();
+    Dnd(const Dnd&) = delete;
+    Dnd& operator=(const Dnd&) = delete;
+
+    // wl_data_device.start_drag.
+    void startDrag(wl_client* client, wl_resource* source, wl_resource* origin, wl_resource* icon, uint32_t serial);
+
+    // From Android. [mimes] are the types offered to the Linux apps for an Android app's drag (empty during a
+    // Linux app's own drag); positions are window pixels.
+    void onOver(uint32_t window, double xPx, double yPx, const std::vector<std::string>& mimes);
+    void onLeave();
+    void onDrop(uint32_t window, double xPx, double yPx, std::optional<std::vector<uint8_t>> text,
+                std::optional<std::vector<uint8_t>> uriList);
+    // The drag is over: [isDropped] when some target took the drop. Several windows report it.
+    void onEnded(bool isDropped);
+    // Android could not start the drag.
+    void onStartFailed();
+
+    // Bookkeeping.
+    void onSourceDestroyed(wl_resource* source);
+    void onSurfaceGone(Surface& surface);
+
+    struct Offer;
+    struct SourceRead;
+    // The handlers of the offers' requests.
+    void onOfferAccept(Offer& offer, const char* mime);
+    void onOfferReceive(Offer& offer, const char* mime, int fd);
+    void onOfferFinish(Offer& offer);
+    void onOfferActions(Offer& offer, uint32_t actions, uint32_t preferred);
+    void onOfferDestroyed(Offer& offer);
+    void onReadDone(SourceRead* read, bool isDone);
+
+private:
+    struct Content {
+        std::shared_ptr<const std::vector<uint8_t>> text;
+        std::shared_ptr<const std::vector<uint8_t>> files;
+    };
+
+    void readFromSource(const char* mime, bool isFiles);
+    void sendStartIfRead();
+    void overWindow(uint32_t window, double xPx, double yPx);
+    void setTarget(Surface* surface, double x, double y);
+    void leaveTarget();
+    void performDrop();
+    void chooseAction(Offer& offer);
+    uint32_t sourceActions() const;
+    std::shared_ptr<const std::vector<uint8_t>> contentFor(const std::string& mime) const;
+    void cancelSource();
+    void reset();
+
+    Server& server_;
+    wl_resource* source_ = nullptr;   // a Linux app's drag, else Android's
+    uint32_t originWindow_ = 0;
+    bool isActive_ = false;           // a drag of either kind is going on
+    bool isStartSent_ = false;        // Scene::onDragStart was called
+    bool isDropPending_ = false;      // the drop was sent: waiting for the target's finish
+    std::vector<std::unique_ptr<SourceRead>> reads_;
+    std::optional<std::vector<uint8_t>> startText_;
+    std::optional<std::vector<uint8_t>> startUriList_;
+    std::vector<std::string> androidMimes_;  // what an Android app's drag is offered as
+
+    Surface* target_ = nullptr;
+    std::vector<Offer*> offers_;      // one per wl_data_device of the target's client
+    Content content_;                 // the bytes of an Android app's drag, once dropped
+};
+
+}  // namespace pcwl

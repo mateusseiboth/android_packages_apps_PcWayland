@@ -23,7 +23,7 @@ class WaylandApp : Application() {
         super.onCreate()
         windows = WindowHub(this)
         keyboards = KeyboardLayouts(this)
-        clipboard = ClipboardSync(this)
+        clipboard = ClipboardSync(this) { windows.focusedHome() }
         NativeCompositor.listener = windows
         NativeCompositor.trayListener = TrayHub
         InputDevices.watch(this)

@@ -1,6 +1,7 @@
 package org.lineageos.pcwayland
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -9,8 +10,10 @@ import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PersistableBundle
+import android.provider.DocumentsContract
 import android.util.Log
 import org.lineageos.pcwayland.NativeCompositor.ClipKind
+import org.lineageos.pcwayland.core.FileUris
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -22,7 +25,7 @@ import java.io.File
  * privileged and platform signed). A clip set here carries [FROM_LINUX] in its description, so the change
  * listener does not send it back.
  */
-class ClipboardSync(private val context: Context) :
+class ClipboardSync(private val context: Context, private val homeOf: () -> String) :
     ClipboardManager.OnPrimaryClipChangedListener, NativeCompositor.ClipboardListener {
     private val manager = context.getSystemService(ClipboardManager::class.java)
     private val worker = HandlerThread("clipboard").apply { start() }
@@ -49,8 +52,29 @@ class ClipboardSync(private val context: Context) :
         val item = clip.itemCount.takeIf { it > 0 }?.let { clip.getItemAt(0) } ?: return
         item.text?.let { return NativeCompositor.setClip(ClipKind.Text, it.toString().toByteArray()) }
         val uri = item.uri ?: return
-        val isImage = description.hasMimeType(IMAGE_MIMES)
-        if (isImage) workerHandler.post { readImage(uri)?.let { NativeCompositor.setClip(ClipKind.Image, it) } }
+        val isImage = description.hasMimeType(IMAGE_MIMES) && !isFileList(clip)
+        val handlers = mapOf<Boolean, () -> Unit>(
+            true to { workerHandler.post { readImage(uri)?.let { NativeCompositor.setClip(ClipKind.Image, it) } } },
+            false to { workerHandler.post { sendFiles(clip, homeOf()) } },
+        )
+        handlers.getValue(isImage)()
+    }
+
+    // Copied in a file manager: several items, or one of the storage or a file. A picture copied from an app
+    // (one item of its own provider) stays a picture.
+    private fun isFileList(clip: ClipData): Boolean {
+        if (clip.itemCount > 1) return true
+        val uri = clip.getItemAt(0).uri ?: return false
+        return uri.scheme == "file" || uri.authority in FILE_AUTHORITIES
+    }
+
+    // The files go where the Linux apps read them (a file of the storage stays, anything else is copied in) as
+    // a text/uri-list.
+    private fun sendFiles(clip: ClipData, home: String) {
+        val files = FileBridge(context)
+        val paths = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.mapNotNull { files.containerPathOf(it, home) }
+        if (paths.isEmpty()) return
+        NativeCompositor.setClip(ClipKind.Files, FileUris.uriListOf(paths).toByteArray())
     }
 
     private fun readImage(uri: Uri): ByteArray? = runCatching {
@@ -71,10 +95,13 @@ class ClipboardSync(private val context: Context) :
     }
 
     override fun onClipboard(kind: ClipKind, data: ByteArray) {
-        val builders = mapOf(ClipKind.Text to ::textClip, ClipKind.Image to ::imageClip)
-        val clip = builders.getValue(kind)(data) ?: return
-        clip.description.extras = PersistableBundle().apply { putBoolean(FROM_LINUX, true) }
-        manager.setPrimaryClip(clip)
+        val builders = mapOf(ClipKind.Text to ::textClip, ClipKind.Image to ::imageClip, ClipKind.Files to ::filesClip)
+        // The files are looked up in Android's storage provider: off the main thread.
+        workerHandler.post {
+            val clip = builders.getValue(kind)(data) ?: return@post
+            clip.description.extras = PersistableBundle().apply { putBoolean(FROM_LINUX, true) }
+            manager.setPrimaryClip(clip)
+        }
     }
 
     private fun textClip(data: ByteArray) = ClipData.newPlainText(LABEL, data.decodeToString())
@@ -90,6 +117,28 @@ class ClipboardSync(private val context: Context) :
         }.onFailure { Log.w(TAG, "clipboard: cannot save the picture", it) }.getOrNull()
     }
 
+    // What a Linux app copied as files: the ones of the shared home become links any app can open; a list
+    // with none of them is pasted as text, the paths.
+    private fun filesClip(data: ByteArray): ClipData? {
+        val paths = FileUris.pathsOf(data.decodeToString())
+        val shares = paths.mapNotNull { shareOf(it) }
+        if (shares.isEmpty()) return paths.takeIf { it.isNotEmpty() }?.let { textClip(it.joinToString("\n").toByteArray()) }
+        val description = ClipDescription(LABEL, shares.map { it.type }.distinct().toTypedArray())
+        val clip = ClipData(description, ClipData.Item(shares.first().uri))
+        shares.drop(1).forEach { clip.addItem(ClipData.Item(it.uri)) }
+        return clip
+    }
+
+    private class FileShare(val uri: Uri, val type: String)
+
+    private fun shareOf(path: String): FileShare? {
+        val inside = FileUris.storagePathOf(path) ?: return null
+        val document = DocumentsContract.buildDocumentUri(STORAGE_AUTHORITY, "primary:$inside")
+        val type = runCatching { context.contentResolver.getType(document) }.getOrNull() ?: return null
+        if (type == DocumentsContract.Document.MIME_TYPE_DIR) return null
+        return FileShare(OpenProvider.share(document, inside.substringAfterLast('/'), type), type)
+    }
+
     private fun ByteArray.startsWith(prefix: ByteArray) = size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 
     companion object {
@@ -98,6 +147,8 @@ class ClipboardSync(private val context: Context) :
         private const val FROM_LINUX = "org.lineageos.pcwayland.FROM_LINUX"
         private const val MAX_IMAGE_BYTES = 16 * 1024 * 1024
         private const val IMAGE_MIMES = "image/*"
+        private const val STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+        private val FILE_AUTHORITIES = setOf(STORAGE_AUTHORITY, "com.android.providers.downloads.documents", "com.android.providers.media.documents")
         private val PNG_MAGIC = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47)
     }
 }

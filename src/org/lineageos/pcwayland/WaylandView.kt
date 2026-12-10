@@ -1,6 +1,7 @@
 package org.lineageos.pcwayland
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.view.InputDevice
@@ -47,6 +48,10 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         isFocusable = true
         isFocusableInTouchMode = true
         InputDevices.watch(context.applicationContext)
+        (context as? Activity)?.let { activity ->
+            val hub = (context.applicationContext as WaylandApp).windows
+            setOnDragListener(LinuxDragTarget(window, activity) { hub.homeOf(window) })
+        }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {

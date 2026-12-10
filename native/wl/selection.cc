@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cerrno>
 
+#include "wl/dnd.h"
 #include "wl/primary_selection.h"
 #include "wl/server.h"
 
@@ -29,6 +30,7 @@ void destroyRequest(wl_client*, wl_resource* r) { wl_resource_destroy(r); }
 struct SourceData {
     Selection* selection = nullptr;
     std::vector<std::string> mimes;
+    uint32_t actions = 0;
 };
 
 struct OfferData {
@@ -41,7 +43,7 @@ struct OfferData {
 SourceData& sourceOf(wl_resource* r) { return *static_cast<SourceData*>(wl_resource_get_user_data(r)); }
 
 void sourceOffer(wl_client*, wl_resource* r, const char* mime) { sourceOf(r).mimes.push_back(mime); }
-void sourceSetActions(wl_client*, wl_resource*, uint32_t) {}
+void sourceSetActions(wl_client*, wl_resource* r, uint32_t actions) { sourceOf(r).actions = actions; }
 
 const struct wl_data_source_interface kDataSourceImpl = {sourceOffer, destroyRequest, sourceSetActions};
 
@@ -66,9 +68,9 @@ const struct wl_data_offer_interface kDataOfferImpl = {offerAccept, offerReceive
 
 Selection& selectionOf(wl_resource* r) { return *static_cast<Selection*>(wl_resource_get_user_data(r)); }
 
-// Drag and drop is not supported: the source learns it is not used.
-void deviceStartDrag(wl_client*, wl_resource*, wl_resource* source, wl_resource*, wl_resource*, uint32_t) {
-    if (source) wl_data_source_send_cancelled(source);
+void deviceStartDrag(wl_client* client, wl_resource* r, wl_resource* source, wl_resource* origin,
+                     wl_resource* icon, uint32_t serial) {
+    selectionOf(r).server().dnd().startDrag(client, source, origin, icon, serial);
 }
 
 void deviceSetSelection(wl_client* client, wl_resource* r, wl_resource* source, uint32_t) {
@@ -86,6 +88,7 @@ void managerCreateSource(wl_client* client, wl_resource* r, uint32_t id) {
     auto* data = new SourceData{&selectionOf(r), {}};
     wl_resource_set_implementation(resource, &kDataSourceImpl, data, [](wl_resource* source) {
         SourceData* gone = &sourceOf(source);
+        gone->selection->server().dnd().onSourceDestroyed(source);
         gone->selection->onSourceDestroyed(source);
         delete gone;
     });
@@ -343,14 +346,22 @@ void Selection::receive(uint64_t generation, const char* mime, int fd) {
         close(fd);
         return;
     }
+    writeTo(fd, std::make_shared<const std::vector<uint8_t>>(encodeClip(clip_->kind, *clip_->bytes, mime)));
+}
+
+void Selection::writeTo(int fd, std::shared_ptr<const std::vector<uint8_t>> bytes) {
     setNonBlocking(fd);
     auto writer = std::make_unique<Writer>();
     writer->owner = this;
-    writer->bytes = clip_->bytes;
+    writer->bytes = std::move(bytes);
     writer->fd = fd;
     writer->io = wl_event_loop_add_fd(server_.loop(), fd, WL_EVENT_WRITABLE, &Writer::onWritable, writer.get());
     writers_.push_back(std::move(writer));
 }
+
+const std::vector<std::string>& mimesOfSource(wl_resource* source) { return sourceOf(source).mimes; }
+
+uint32_t actionsOfSource(wl_resource* source) { return sourceOf(source).actions; }
 
 void Selection::finishWrite(Writer* writer) {
     std::erase_if(writers_, [&](auto& w) { return w.get() == writer; });

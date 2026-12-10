@@ -35,6 +35,10 @@ object NativeCompositor {
         // for the on-screen keyboard to show or hide.
         fun onTextInput(window: Int, field: TextFieldReport) {}
         fun onInputPanel(window: Int, isShown: Boolean) {}
+
+        // A Linux app started a drag in the window: [types] it offers (Wayland MIME types), and the text and
+        // the file list (text/uri-list) it gave, which an Android app that takes the drop receives.
+        fun onDragStart(window: Int, types: List<String>, text: ByteArray?, uriList: ByteArray?) {}
     }
 
     @Volatile
@@ -57,7 +61,7 @@ object NativeCompositor {
 
     /** What the clipboard carries; the codes are the native side's ClipKind. */
     enum class ClipKind(val code: Int) {
-        Text(0), Image(1);
+        Text(0), Image(1), Files(2);
 
         companion object {
             fun of(code: Int) = entries.firstOrNull { it.code == code }
@@ -126,6 +130,22 @@ object NativeCompositor {
 
     @JvmStatic
     fun onInputPanel(window: Int, isShown: Boolean) = onMain { onInputPanel(window, isShown) }
+
+    /** The types come as one string, one per line. */
+    @JvmStatic
+    fun onDragStart(window: Int, types: ByteArray, text: ByteArray?, uriList: ByteArray?) =
+        onMain { onDragStart(window, types.decodeToString().lines().filter { it.isNotEmpty() }, text, uriList) }
+
+    /**
+     * An Android drag over [window] at ([x], [y]) pixels. [types] are what the drag offers the Linux apps
+     * (DragOffer.waylandTypesOf), none during a Linux app's own drag.
+     */
+    fun sendDragOver(window: Int, x: Float, y: Float, types: List<String>) =
+        nativeDragOver(window, x, y, types.joinToString("\n").encodeToByteArray())
+
+    /** The drop, with the text and the file list (text/uri-list) the drag carried; null when it carried none. */
+    fun sendDragDrop(window: Int, x: Float, y: Float, text: ByteArray?, uriList: ByteArray?) =
+        nativeDragDrop(window, x, y, text, uriList)
 
     /** One step of Android's input method for [window]'s text field. */
     fun sendImeEdit(window: Int, edit: ImeEdit) = nativeImeEdit(
@@ -212,6 +232,16 @@ object NativeCompositor {
 
     /** An xdg_activation_v1 token made here (a click on a Linux notification), good once, as the compositor's. */
     @JvmStatic external fun nativeAddActivationToken(token: String)
+
+    @JvmStatic external fun nativeDragOver(window: Int, x: Float, y: Float, types: ByteArray)
+    @JvmStatic external fun nativeDragLeave()
+    @JvmStatic external fun nativeDragDrop(window: Int, x: Float, y: Float, text: ByteArray?, uriList: ByteArray?)
+
+    /** Every Linux window gets the end of an Android drag; [isDropped] when some target took the drop. */
+    @JvmStatic external fun nativeDragEnd(isDropped: Boolean)
+
+    /** Android could not start the drag a Linux app asked for. */
+    @JvmStatic external fun nativeDragFailed()
 
     /** zwp_text_input_v3 events and a done: a null [preedit] hides it; offsets and lengths are UTF-8 bytes. */
     @JvmStatic external fun nativeImeEdit(
