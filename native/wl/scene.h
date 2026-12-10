@@ -87,6 +87,14 @@ struct TextInputReport {
     bool isNewField = false;        // an enable: what the input method knew of the field is gone
 };
 
+// What a Linux app drags (wl_data_device.start_drag), read up front for the Android apps that may take the
+// drop: text and a list of files (text/uri-list, as the app wrote it). [mimes] is everything it offers.
+struct DragStart {
+    std::vector<std::string> mimes;
+    std::optional<std::vector<uint8_t>> text;
+    std::optional<std::vector<uint8_t>> uriList;
+};
+
 class Scene {
 public:
     virtual ~Scene() = default;
@@ -112,6 +120,9 @@ public:
     virtual void onTrayItemRemoved(TrayItemId) {}
     // A Linux app copied something: Android's clipboard should hold it.
     virtual void onClipboard(ClipKind, const std::vector<uint8_t>&) {}
+    // A Linux app started a drag in [window]: Android's drag and drop carries it (a global drag, so other
+    // Linux windows and Android apps are targets). Answered by Server::onDragStartFailed when it cannot start.
+    virtual void onDragStart(WindowId /*window*/, const DragStart&) {}
     // The window's text field changed: enabled, its kind, its text or where its cursor is.
     virtual void onTextInput(WindowId, const TextInputReport&) {}
     // zwp_text_input_v3.show_input_panel and hide_input_panel: the on-screen keyboard.

@@ -15,6 +15,7 @@
 #include "relative-pointer-unstable-v1-server-protocol.h"
 #include "wl/gestures.h"
 #include "wl/selection.h"
+#include "wl/dnd.h"
 #include "wl/server.h"
 #include "wl/surface.h"
 #include "wl/tablet.h"
@@ -687,6 +688,7 @@ void Seat::onSurfaceGone(Surface& surface) {
     gestures_->onSurfaceGone(surface);
     tablet_->onSurfaceGone(surface);
     textInput_->onSurfaceGone(surface);
+    server_.dnd().onSurfaceGone(surface);
     for (TouchPoint& point : touchPoints_) {
         if (!point.surface || !surface.isAncestorOf(point.surface)) continue;
         point.surface = nullptr;

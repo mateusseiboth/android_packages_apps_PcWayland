@@ -53,6 +53,7 @@ open class WindowActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Before the focus: the Linux app that gets it is offered the clip that is current now.
+        if (hasFocus) hub.focusedWindow = window
         if (hasFocus) (application as WaylandApp).clipboard.sync()
         NativeCompositor.nativeFocus(window, hasFocus)
         if (hasFocus) view?.requestFocus()

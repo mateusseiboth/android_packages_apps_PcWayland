@@ -48,6 +48,10 @@ class AppCatalog(private val context: Context) {
     /** The Linux app a window of [appId] is, for the launcher: its entry's id, else the app_id itself. */
     fun linuxAppOf(appId: String): String? = AppShortcut.ofAppId(shortcuts(), appId)?.id ?: appId.ifEmpty { null }
 
+    /** The home of the container user of the app a window of [appId] is: "/home/<user>". */
+    fun homeOfAppId(appId: String): String =
+        OpenWith.homeOf(AppShortcut.ofAppId(entries(), appId)?.app?.user.orEmpty().ifEmpty { DEFAULT_USER })
+
     /** The stored icon file of a shortcut (PNG), or null when there is none. */
     fun iconFileOf(shortcutId: String): File? = iconFile(shortcutId).takeIf { it.exists() }
 
@@ -83,6 +87,7 @@ class AppCatalog(private val context: Context) {
 
     companion object {
         private const val SVG_SIZE = 192
+        private const val DEFAULT_USER = "user"
 
         private val DECODERS: Map<String, (ByteArray) -> Bitmap?> = mapOf(
             "png" to { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size) },

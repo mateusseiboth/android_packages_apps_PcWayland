@@ -1,5 +1,4 @@
-// wl_data_device_manager 3: the clipboard (the selection). Drag and drop is not here: start_drag only
-// cancels its source.
+// wl_data_device_manager 3: the clipboard (the selection). Drag and drop is wl/dnd.h: start_drag goes there.
 //
 // The selection is one of three things: nothing, a Linux app's wl_data_source, or the clip Android pushed
 // (setAndroidClip). The keyboard-focused client's wl_data_devices are told about it with a wl_data_offer
@@ -44,6 +43,9 @@ public:
     void onSourceDestroyed(wl_resource* source);
     void receive(uint64_t generation, const char* mime, int fd);
     Server& server() const { return server_; }
+    const std::vector<wl_resource*>& devices() const { return devices_; }
+    // Writes [bytes] into [fd] (the client's pipe) as it accepts them, then closes it.
+    void writeTo(int fd, std::shared_ptr<const std::vector<uint8_t>> bytes);
 
     struct Reader;
     struct Writer;
@@ -74,5 +76,9 @@ private:
     std::vector<std::unique_ptr<Reader>> readers_;
     std::vector<std::unique_ptr<Writer>> writers_;
 };
+
+// What a Linux app's wl_data_source says: the MIME types it offered and the actions it set (0 when none).
+const std::vector<std::string>& mimesOfSource(wl_resource* source);
+uint32_t actionsOfSource(wl_resource* source);
 
 }  // namespace pcwl

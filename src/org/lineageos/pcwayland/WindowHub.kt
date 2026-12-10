@@ -38,6 +38,11 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
 
     fun recordOf(window: Int): Record? = records[window]
 
+    /** The Linux window that has the focus (0 when none): its container is the one the clipboard's files are for. */
+    var focusedWindow = 0
+
+    fun focusedHome(): String = homeOf(focusedWindow)
+
     /** Brings the newest shown window whose app_id [isOfApp] to the front; false when there is none. */
     fun activateNewest(isOfApp: (String) -> Boolean): Boolean {
         val activity = records.values.reversed().firstOrNull { it.activity != null && isOfApp(it.appId) }?.activity ?: return false
@@ -105,6 +110,15 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     override fun onTextInput(window: Int, field: TextFieldReport) {
         records[window]?.activity?.view?.onTextInput(field)
     }
+
+    override fun onDragStart(window: Int, types: List<String>, text: ByteArray?, uriList: ByteArray?) {
+        val activity = records[window]?.activity
+        val view = activity?.view ?: return NativeCompositor.nativeDragFailed()
+        LinuxDragSource.start(activity, view, text, uriList)
+    }
+
+    /** The home of the container the window's app runs in: where the shared storage is for it. */
+    fun homeOf(window: Int): String = AppCatalog(context).homeOfAppId(records[window]?.appId.orEmpty())
 
     override fun onInputPanel(window: Int, isShown: Boolean) {
         records[window]?.activity?.view?.onInputPanel(isShown)

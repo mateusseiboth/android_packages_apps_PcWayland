@@ -38,4 +38,5 @@
     <string name="portal_print_job">Linux document</string>
     <string name="portal_access_grant">Allow</string>
     <string name="portal_access_deny">Deny</string>
+    <string name="drag_default_label">Item</string>
 </resources>

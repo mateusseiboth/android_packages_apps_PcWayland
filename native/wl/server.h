@@ -27,6 +27,7 @@ class Activation;
 class Tray;
 class Selection;
 class PrimarySelection;
+class Dnd;
 
 struct ServerConfig {
     double density = 1.0;
@@ -57,6 +58,7 @@ public:
     Activation& activation() const { return *activation_; }
     Selection& selection() const { return *selection_; }
     PrimarySelection& primarySelection() const { return *primarySelection_; }
+    Dnd& dnd() const { return *dnd_; }
 
     int addSocketFd(int listeningFd);
     void dispatch(int timeoutMs);
@@ -83,6 +85,8 @@ public:
     void setWindowStates(WindowId id, bool isMaximized, bool isFullscreen, bool isSuspended);
     void closeWindow(WindowId id);
     void setDensity(double density);
+    // The density of the display [window] shows on: its pixels over logical coordinates.
+    double densityOf(const Window&) const { return config_.density; }
     void setKeymap(const std::vector<KeyLevels>& keys);
 
     // From the presenter.
@@ -117,6 +121,7 @@ private:
     std::unique_ptr<Tray> tray_;
     std::unique_ptr<Selection> selection_;
     std::unique_ptr<PrimarySelection> primarySelection_;
+    std::unique_ptr<Dnd> dnd_;
     std::map<WindowId, Window*> windows_;
     std::vector<WindowId> presentQueue_;
     std::map<uint64_t, std::unique_ptr<PendingFrame>> frames_;
