@@ -50,6 +50,7 @@ public:
 
     // Android's side of the window.
     bool isAttached = false;
+    DisplayId displayId = kPrimaryDisplay;  // the Android display the window is on
     int32_t widthPx = 0;
     int32_t heightPx = 0;
     bool isFocused = false;

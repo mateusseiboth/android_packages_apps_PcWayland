@@ -82,7 +82,7 @@ private:
     Node& nodeFor(WindowLayers& window, const NodeState& state);
     void setShmBuffer(ASurfaceTransaction* t, Node& node, const NodeState& state);
     void setDmabuf(ASurfaceTransaction* t, Node& node, const NodeState& state);
-    void placeNode(ASurfaceTransaction* t, Node& node, const NodeState& state);
+    void placeNode(ASurfaceTransaction* t, Node& node, const NodeState& state, double density);
     void removeNode(ASurfaceTransaction* t, WindowLayers& window, NodeId id,
                     std::vector<ASurfaceControl*>& released);
     void watchFrame(ASurfaceTransaction* t, uint64_t frameId);

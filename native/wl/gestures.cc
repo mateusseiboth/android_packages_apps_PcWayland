@@ -105,7 +105,7 @@ void Gestures::begin(WindowId window, GestureKind kind, uint32_t fingers, uint32
 }
 
 void Gestures::swipeUpdate(WindowId window, double dxPx, double dyPx, uint32_t timeMs) {
-    double density = seat_.server().config().density;
+    double density = seat_.server().densityOf(window);
     forActive(window, GestureKind::Swipe, [&](wl_resource* r, Surface&) {
         zwp_pointer_gesture_swipe_v1_send_update(r, timeMs, wl_fixed_from_double(dxPx / density),
                                                  wl_fixed_from_double(dyPx / density));
@@ -114,7 +114,7 @@ void Gestures::swipeUpdate(WindowId window, double dxPx, double dyPx, uint32_t t
 
 void Gestures::pinchUpdate(WindowId window, double dxPx, double dyPx, double scale, double rotation,
                            uint32_t timeMs) {
-    double density = seat_.server().config().density;
+    double density = seat_.server().densityOf(window);
     forActive(window, GestureKind::Pinch, [&](wl_resource* r, Surface&) {
         zwp_pointer_gesture_pinch_v1_send_update(r, timeMs, wl_fixed_from_double(dxPx / density),
                                                  wl_fixed_from_double(dyPx / density), wl_fixed_from_double(scale),

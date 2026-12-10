@@ -41,7 +41,19 @@ open class WindowActivity : Activity() {
     override fun onStart() {
         super.onStart()
         isStopped = false
+        sendDisplay()
         sendStates()
+    }
+
+    // The display the window is on sets its wl_output and scale; a window dragged to another monitor moves along.
+    override fun onMovedToDisplay(displayId: Int, config: Configuration) {
+        super.onMovedToDisplay(displayId, config)
+        NativeCompositor.nativeSetWindowDisplay(window, displayId)
+    }
+
+    private fun sendDisplay() {
+        val id = runCatching { display.displayId }.getOrNull() ?: return
+        NativeCompositor.nativeSetWindowDisplay(window, id)
     }
 
     override fun onStop() {
@@ -67,6 +79,7 @@ open class WindowActivity : Activity() {
     // A new size may fill the display without its bars: the client's maximized state follows it.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        sendDisplay()
         sendStates()
     }
 

@@ -122,6 +122,8 @@ public:
     void commit();
     void applyCachedState();
     void sendEnterOnce(wl_resource* output);
+    // wl_surface.leave for an output the surface entered.
+    void sendLeave(wl_resource* output);
     void sendPreferredScale(int32_t scale);
 
 private:

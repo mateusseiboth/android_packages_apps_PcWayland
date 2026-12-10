@@ -477,7 +477,7 @@ std::optional<Seat::Hit> Seat::localTo(Window& window, Surface* surface, double 
     std::vector<TreeEntry> tree = window.tree();
     auto found = std::find_if(tree.begin(), tree.end(), [surface](const TreeEntry& e) { return e.surface == surface; });
     if (found == tree.end()) return std::nullopt;
-    double density = server_.config().density;
+    double density = server_.densityOf(window);
     return Hit{surface, xPx / density - found->windowX, yPx / density - found->windowY};
 }
 
@@ -510,7 +510,7 @@ void Seat::sendPointerFrame(wl_client* client) {
 void Seat::pointerMotion(WindowId id, double xPx, double yPx, uint32_t timeMs) {
     Window* window = server_.findWindow(id);
     if (!window) return;
-    double density = server_.config().density;
+    double density = server_.densityOf(*window);
     Hit hit = hitTest(*window, xPx / density, yPx / density);
     setPointerFocus(window, hit);
     if (!pointerFocus_) return;
@@ -590,7 +590,7 @@ void Seat::pointerLeave(WindowId id) {
 void Seat::relativeMotion(WindowId id, double dx, double dy, double dxRaw, double dyRaw, uint64_t timeUs) {
     if (!pointerFocus_ || pointerWindow_ != id) return;
     wl_client* client = pointerFocus_->client();
-    double density = server_.config().density;
+    double density = server_.densityOf(id);
     for (wl_resource* r : relativePointers_) {
         if (wl_resource_get_client(r) != client) continue;
         zwp_relative_pointer_v1_send_relative_motion(
@@ -800,7 +800,7 @@ void Seat::sendTouchDown(const TouchPoint& point, const Hit& hit, uint32_t timeM
 void Seat::touchDown(WindowId id, int32_t touchId, double xPx, double yPx, uint32_t timeMs) {
     Window* window = server_.findWindow(id);
     if (!window || findTouch(id, touchId)) return;
-    double density = server_.config().density;
+    double density = server_.densityOf(*window);
     Hit hit = hitTest(*window, xPx / density, yPx / density);
     if (!hit.surface) return;
     bool isEmulating = std::any_of(touchPoints_.begin(), touchPoints_.end(),

@@ -153,7 +153,7 @@ WindowInfo Window::info() const {
 }
 
 Size Window::logicalSize() const {
-    if (isAttached) return logicalSizeOf(widthPx, heightPx, server_.config().density);
+    if (isAttached) return logicalSizeOf(widthPx, heightPx, server_.densityOf(*this));
     Rect geometry = toplevel_.xdg() ? toplevel_.xdg()->geometry() : Rect{};
     return {geometry.w, geometry.h};
 }
@@ -566,8 +566,10 @@ Configure XdgToplevel::desiredConfigure() const {
 
 void XdgToplevel::sendConfigureEvent(const Configure& configure) {
     if (wl_resource_get_version(resource_) >= XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION) {
-        const ServerConfig& config = xdg_->server().config();
-        Size bounds = logicalSizeOf(config.displayWidthPx, config.displayHeightPx, config.density);
+        // The display the window is on (the primary one before it has a window).
+        Server& server = xdg_->server();
+        const DisplayInfo& display = window() ? server.displayOf(*window()) : server.outputs().displayOf(kPrimaryDisplay);
+        Size bounds = logicalSizeOf(display.widthPx, display.heightPx, display.density);
         xdg_toplevel_send_configure_bounds(resource_, bounds.width, bounds.height);
     }
     wl_array states;
@@ -612,7 +614,7 @@ void XdgToplevel::reportSize() {
     bool isSettled = life.hasAcked() && acked == life.lastSent() && Size{acked.width, acked.height} == frame;
     if (!isSettled) return;
     Rect geometry = xdg_->geometry();
-    double density = xdg_->server().config().density;
+    double density = xdg_->server().densityOf(*w);
     Size framePx{w->widthPx, w->heightPx};
     bool isFilling = Size{geometry.w, geometry.h} == frame;
     Size clientPx = isFilling ? framePx : Size{pixelsOf(geometry.w, density), pixelsOf(geometry.h, density)};

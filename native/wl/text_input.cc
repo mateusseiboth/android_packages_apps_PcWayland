@@ -192,7 +192,7 @@ std::optional<Rect> TextInput::cursorInWindow(const TextInputFields& fields) con
     std::vector<TreeEntry> tree = window->tree();
     auto entry = std::find_if(tree.begin(), tree.end(), [this](const TreeEntry& e) { return e.surface == focus_; });
     if (entry == tree.end()) return std::nullopt;
-    double density = seat_.server().config().density;
+    double density = seat_.server().densityOf(*window);
     const Rect& r = *fields.cursorRectangle;
     return Rect{toPixels(r.x + entry->windowX, density), toPixels(r.y + entry->windowY, density),
                 toPixels(r.w, density), toPixels(r.h, density)};

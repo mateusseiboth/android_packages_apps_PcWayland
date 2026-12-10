@@ -20,6 +20,22 @@ class Buffer;
 using WindowId = uint32_t;
 using NodeId = uint32_t;
 
+// Android's display id; the default display is the primary one, where windows open until Android says otherwise.
+using DisplayId = int32_t;
+constexpr DisplayId kPrimaryDisplay = 0;
+
+// One Android display as a wl_output: its size in its own pixels, its density, and where it sits among the
+// others in dp (Android's display topology), which is the logical position of the output.
+struct DisplayInfo {
+    DisplayId id = kPrimaryDisplay;
+    int32_t widthPx = 1920;
+    int32_t heightPx = 1080;
+    double density = 1.0;
+    int32_t refreshMilliHz = 60000;
+    int32_t leftDp = 0;
+    int32_t topDp = 0;
+};
+
 struct WindowInfo {
     std::string title;
     std::string appId;

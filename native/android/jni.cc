@@ -462,6 +462,29 @@ void nativeSetKeymap(JNIEnv* env, jclass, jintArray table) {
     post([keys = std::move(keys)](Server& server, Presenter&) { server.setKeymap(keys); });
 }
 
+// One Android display (its size, density, refresh rate and place in dp), added or changed; and gone.
+void nativeSetDisplay(JNIEnv*, jclass, jint id, jint widthPx, jint heightPx, jfloat density, jint refreshMilliHz,
+                      jint leftDp, jint topDp) {
+    DisplayInfo info;
+    info.id = DisplayId(id);
+    info.widthPx = widthPx;
+    info.heightPx = heightPx;
+    info.density = density;
+    info.refreshMilliHz = refreshMilliHz;
+    info.leftDp = leftDp;
+    info.topDp = topDp;
+    post([info](Server& server, Presenter&) { server.setDisplay(info); });
+}
+
+void nativeRemoveDisplay(JNIEnv*, jclass, jint id) {
+    post([=](Server& server, Presenter&) { server.removeDisplay(DisplayId(id)); });
+}
+
+// The Android display a window's Activity is on.
+void nativeSetWindowDisplay(JNIEnv*, jclass, jint window, jint display) {
+    post([=](Server& server, Presenter&) { server.setWindowDisplay(WindowId(window), DisplayId(display)); });
+}
+
 void nativeSetDensity(JNIEnv*, jclass, jfloat density) {
     post([=](Server& server, Presenter&) { server.setDensity(density); });
 }
@@ -590,6 +613,9 @@ const JNINativeMethod kMethods[] = {
     {"nativeKey", "(IIZJ)V", reinterpret_cast<void*>(nativeKey)},
     {"nativeSetKeymap", "([I)V", reinterpret_cast<void*>(nativeSetKeymap)},
     {"nativeSetDensity", "(F)V", reinterpret_cast<void*>(nativeSetDensity)},
+    {"nativeSetDisplay", "(IIIFIII)V", reinterpret_cast<void*>(nativeSetDisplay)},
+    {"nativeRemoveDisplay", "(I)V", reinterpret_cast<void*>(nativeRemoveDisplay)},
+    {"nativeSetWindowDisplay", "(II)V", reinterpret_cast<void*>(nativeSetWindowDisplay)},
     {"nativeTrayAction", "(III)V", reinterpret_cast<void*>(nativeTrayAction)},
     {"nativeSetClip", "(I[B)V", reinterpret_cast<void*>(nativeSetClip)},
     {"nativeTouch", "(IIIFFJ)V", reinterpret_cast<void*>(nativeTouch)},
