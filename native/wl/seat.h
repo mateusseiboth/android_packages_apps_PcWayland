@@ -115,6 +115,7 @@ private:
         bool isSwallowed = false;  // it dismissed a popup grab: nothing of it reaches a client
     };
 
+    bool isKeyTakenByMonitor(WindowId window, uint32_t evdevCode, bool isPressed);
     void setPointerFocus(Window* window, const Hit& hit);
     void sendPointerFrame(wl_client* client);
     void sendModifiers(wl_client* client);
@@ -152,6 +153,8 @@ private:
     WindowId keyboardWindow_ = 0;
     Surface* keyboardFocus_ = nullptr;
     std::vector<uint32_t> pressedKeys_;
+    std::vector<uint32_t> takenKeys_;       // presses a screen reader took: their releases go to it too
+    std::vector<uint32_t> heldMonitorKeys_;  // of those, the screen reader's own modifiers still down
     std::vector<XdgPopup*> grabs_;
 
     xkb_context* xkbContext_ = nullptr;

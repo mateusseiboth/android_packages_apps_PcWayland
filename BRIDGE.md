@@ -153,6 +153,34 @@ it still holds again after the next hello.
 `{"type":"portal.response","id":4,"response":0,"paths":["/home/ana/Download/a.pdf"]}`: `response` is the
 portal's (0 done, 1 cancelled by the person, 2 failed).
 
+## Service `a11y`
+
+`x11/pc-a11y`, the session bus's `org.freedesktop.a11y.Manager` (`/org/freedesktop/a11y/Manager`, interface
+`org.freedesktop.a11y.KeyboardMonitor`: `GrabKeyboard`, `UngrabKeyboard`, `SetKeyGrabs(au, a(uu))` and the
+signal `KeyEvent(b u u u q)`), tells Android what a Linux screen reader (Orca) wants to see before the focused
+app, and Android sends those keys back (`src/LinuxA11y.kt`, `core/A11y.kt`). Android passes the grabs to the
+compositor, which takes the keys of the container's windows.
+
+### Client to Android: `a11y.grabs`
+
+`{"type":"a11y.grabs","all":false,"modifiers":[65379,65509],"keystrokes":[[65379,0],[107,4]]}`
+
+The whole state each time (and after every hello): `all` is `GrabKeyboard`, `modifiers` the keysyms the screen
+reader uses as its own modifiers, `keystrokes` its `(keysym, modifiers)` pairs, the modifiers being X11's bits
+(Shift 1, Lock 2, Control 4, Mod1 8, Mod2 16, Mod4 64; Lock and Mod2 never count in a match). Nothing grabbed
+gives the keys back to the apps; so does the end of the connection. A key press the screen reader takes is
+one of `all`, a `modifiers` keysym, a listed combination, or any key while one of its modifiers is held; its
+release goes to the screen reader too, and none of it reaches the app or changes the keyboard's state (Caps
+Lock does not toggle).
+
+### Android to client: `a11y.key`
+
+`{"type":"a11y.key","released":false,"state":0,"keysym":65379,"unichar":0,"keycode":118}`
+
+A key the compositor took: the members of `KeyEvent` (`keycode` is the evdev code plus 8). Key repeats are not
+sent. TalkBack stays quiet over the windows of a container whose pc-a11y is connected (Settings.Secure
+`pc_linux_quiet_talkback`, 1 by default).
+
 ## Adding a service
 
 1. A `BridgeHandler` in `src/` with the service's name; `CompositorService` lists it for

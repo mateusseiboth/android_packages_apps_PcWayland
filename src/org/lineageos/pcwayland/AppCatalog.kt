@@ -52,6 +52,9 @@ class AppCatalog(private val context: Context) {
     fun homeOfAppId(appId: String): String =
         OpenWith.homeOf(AppShortcut.ofAppId(entries(), appId)?.app?.user.orEmpty().ifEmpty { DEFAULT_USER })
 
+    /** The container the app a window of [appId] runs in; null for an app the catalog does not know. */
+    fun containerOfAppId(appId: String): String? = AppShortcut.ofAppId(entries(), appId)?.app?.container
+
     /** The stored icon file of a shortcut (PNG), or null when there is none. */
     fun iconFileOf(shortcutId: String): File? = iconFile(shortcutId).takeIf { it.exists() }
 

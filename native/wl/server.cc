@@ -360,6 +360,20 @@ void Server::setWindowDisplay(WindowId id, DisplayId display) {
     window->toplevel().xdg()->scheduleConfigure();
 }
 
+void Server::setWindowContainer(WindowId id, std::string container) {
+    if (Window* window = findWindow(id)) window->container = std::move(container);
+}
+
+void Server::setKeyGrabs(const std::string& container, KeyGrabs grabs) {
+    if (grabs.isEmpty()) return (void)keyGrabs_.erase(container);
+    keyGrabs_[container] = std::move(grabs);
+}
+
+const KeyGrabs* Server::keyGrabsOf(const std::string& container) const {
+    auto found = keyGrabs_.find(container);
+    return found != keyGrabs_.end() ? &found->second : nullptr;
+}
+
 const DisplayInfo& Server::displayOf(const Window& window) const { return outputs_->displayOf(window.displayId); }
 
 double Server::densityOf(WindowId id) const {

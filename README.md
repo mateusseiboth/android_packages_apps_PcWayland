@@ -10,9 +10,10 @@ libadwaita header bars). Nothing is composed into one big surface: each Wayland 
 ![Steam, an X11 app, running with the GPU through PcWayland.](docs/screenshots/01-steam-x11.png)
 
 Phase 2 of Linux apps. X11 apps run through xwayland-satellite, and the containers' sound plays on
-Android. The clipboard is shared with Android (text and pictures). Touch screens, touchpad gestures and
-pens (pressure and tilt) reach Linux apps, and Android's keyboard types into them (text input). Drag and drop
-is phase 3 (see "Not done yet").
+Android. The clipboard is shared with Android (text, pictures and files), and so are drag and drop; middle-click
+paste works between Linux windows. Touch screens, touchpad gestures and pens (pressure and tilt) reach Linux
+apps, and Android's keyboard types into them (text input). Linux windows open on any of Android's displays, and a
+Linux screen reader (Orca) can run in a container.
 
 ## Usage
 
@@ -347,7 +348,8 @@ GPU from linux-dmabuf's feedback instead, and falls back to drawing in software 
 ### Clipboard
 
 Copy in an Android app, paste in a Linux app (Wayland or X11), and the other way round. Text and pictures
-(PNG) travel; anything else a Linux app offers (HTML, files) stays between Linux apps.
+(PNG) travel, and so do files (see "Files on the clipboard"); anything else a Linux app offers (HTML) stays
+between Linux apps.
 
 ```
 Android ClipboardManager ◄─► ClipboardSync ◄─JNI─► Selection (native/wl/selection.cc) ◄─► wl_data_device
@@ -375,8 +377,72 @@ Android ClipboardManager ◄─► ClipboardSync ◄─JNI─► Selection (nati
   Writing the clip needs nothing. The compositor runs in the Android user of the app (one process per user),
   so it shares that user's clipboard.
 - A Linux app may set the selection without having the focus (xclip run from a terminal); an app that
-  clears it clears only its own. Limits: not primary selection, no drag and drop (`start_drag` cancels its
-  source), no HTML or file lists.
+  clears it clears only its own. Limits: no HTML.
+
+### Primary selection
+
+`zwp_primary_selection_device_manager_v1` (`native/wl/primary_selection.cc`, GTK and Qt's middle-click paste): what
+a Linux app selects is offered to the focused Linux window, which pastes it with the middle button. It stays
+between Linux windows: selecting text is not copying it, so it never reaches Android's clipboard (copy with Ctrl+C
+for that). Like the clipboard, a client that clears the selection clears only its own.
+
+### Files on the clipboard
+
+Copy files in an Android file manager (several items, or an item of the storage, Downloads or Media documents) and
+paste them in a Linux file manager, and the other way. Android to Linux: `ClipboardSync` turns each URI into its
+path in the shared home (`FileBridge`: a file of the storage stays, anything else is copied into
+`.cache/pc-wayland/open`), and the selection offers `text/uri-list` and `x-special/gnome-copied-files` (GTK
+file managers). Which container's home: the one of the Linux window that has the focus (its app's user), else
+`/home/user`. Linux to Android: a copied `text/uri-list` (`ClipKind.Files`) becomes a clip of links
+(`OpenProvider`, a file of the storage at its document), which any Android app can paste; a list with no file of
+the storage is pasted as text, the paths. A picture copied in an app stays a picture.
+
+### Drag and drop
+
+Drags run on Android's own drag and drop (`View.startDragAndDrop` with `DRAG_FLAG_GLOBAL`), so they cross windows,
+displays and the Linux/Android line. `native/wl/dnd.cc` is the Wayland side (`wl_data_device.start_drag`, enter,
+motion, leave, drop, `wl_data_offer.accept`, `set_actions`, `finish`, and the source's `target`, `action`,
+`dnd_drop_performed`, `dnd_finished`); `LinuxDrag.kt` is Android's.
+
+- **Android to Linux.** Every Linux window listens (`LinuxDragTarget`). Where the drag is goes to the compositor,
+  which finds the surface under it and gives its client an offer: text (`text/plain;charset=utf-8` and the
+  usual aliases) and, for files or `text/uri-list`, `text/uri-list`. Android hands the data over only at the drop:
+  text as it is, files as paths in the shared home (as the clipboard does), and the compositor serves them to the
+  app's `receive`. The action is the first of copy, move, ask that both sides allow (the app's preferred one first).
+- **Linux to Android and Linux.** `start_drag` makes the compositor read the text and the file list from the app
+  (as the clipboard does) and ask Android for a global drag, with a small tag under the pointer. The mouse button
+  then belongs to Android: the app sees it released and the pointer gone. Over another Linux window the drag
+  is the app's own (its MIME types, the data read from the source when the target asks); an Android app that
+  takes the drop gets the text and the files (links through `OpenProvider`). The source hears `target`,
+  `action`, `dnd_drop_performed`, `dnd_finished` or `cancelled`.
+- Limits: the drag icon surface the app draws is not shown (the tag is); files outside the shared home are not
+  offered to Android apps; an Android drag shows Linux windows only text and files; a drop's files are copied
+  into the storage when they are not in it (as "Open with" does), which can take a while.
+
+### Several displays
+
+Each Android display is a `wl_output` of its own (and a `zxdg_output_v1`): its size, density, refresh rate, name
+(`android-<id>`) and place in Android's display topology (the logical position, in dp). `DisplaySync` sends them
+as displays come, change and go; a Linux window shows on the display its Activity is on (`onMovedToDisplay`:
+moving the window, or its task, to another monitor moves the Linux window too). The window's surface gets
+`wl_surface.enter` and `leave` for the outputs of its display, its preferred buffer scale and fractional scale,
+a size in that display's logical coordinates (xdg_toplevel configure and configure_bounds), its input is
+scaled by that display's density, and `wp_presentation` feedback names its output and refresh period. The
+primary display is the first output; a display that goes away takes its windows to it. New windows open where
+Android puts them (the display of the window of ours that was on top, or the parent's for a dialog).
+
+### Screen readers
+
+A Linux screen reader (Orca) runs in a container, next to the apps (#258): AT-SPI is the container's session bus
+(`at-spi2-core`), the sound plays through Android, and the keys come from `org.freedesktop.a11y.KeyboardMonitor`,
+which `x11/pc-a11y` serves on each session bus (started by D-Bus when Orca asks for `org.freedesktop.a11y.Manager`; BRIDGE.md,
+service `a11y`). What Orca grabs reaches the compositor (`native/core/key_grabs.cc`, `Seat::key`): a key press it
+wants (all keys, its modifiers such as Insert or Caps Lock, its listed combinations, any key while one of its
+modifiers is held) never reaches the focused app or the keyboard state, and comes back to Orca as `KeyEvent`.
+While a container has a screen reader connected, TalkBack stays quiet over its windows (the window's content is not
+an accessibility node, so Android says the title once when the window opens and nothing more); turn it off with
+`settings put secure pc_linux_quiet_talkback 0`. Terminal's Devices page can start Orca with each container
+(`screen_reader` in pc-containerd's `features`). Needs `orca` and `at-spi2-core` in the container.
 
 ### Audio
 
@@ -647,8 +713,6 @@ Clean places to add them:
 - **Older text input**: `zwp_text_input_v1` (Chromium and Electron without `--wayland-text-input-version=3`)
   and `zwp_input_method_v2`; preedit hints and the language event of text-input v3 2; the cursor rectangle
   is applied at the text input's commit, not at the next `wl_surface.commit`.
-- **Drag and drop**: `native/wl/selection.cc` serves the clipboard; `start_drag` cancels its source. The
-  primary selection (`zwp_primary_selection_device_manager_v1`) would sit next to it.
 - **Per-app volume**: each container is one Android stream; its apps mix in its PipeWire.
 - Touch shape and orientation (`wl_touch` 6), pinch rotation, tablet pads, `zwp_confined_pointer_v1` activation,
   `linux-drm-syncobj-v1` (explicit sync), YUV formats other than NV12 and P010 (YUYV, YV12),
@@ -734,6 +798,7 @@ Built on the work of these projects, with thanks:
   SurfaceControl, AHardwareBuffer, the desktop windowing this builds on.
 - [Android-x86](https://www.android-x86.org/) and [BlissOS](https://blissos.org/), for Android on PCs.
 - freedesktop's [Wayland core protocol](https://wayland.freedesktop.org/docs/html/apa.html) (`wl_data_device`)
-  is what the clipboard speaks; no code taken.
+  is what the clipboard and drag and drop speak; no code taken. `org.freedesktop.a11y.KeyboardMonitor` is the interface
+of GNOME's Mutter, which Orca uses.
 - [Piperella](https://github.com/Piperella/Piperella-Wayland-Compositor), another Wayland compositor
   hosted on Android (no code taken: it composes every window into one SurfaceView, this one does not).
