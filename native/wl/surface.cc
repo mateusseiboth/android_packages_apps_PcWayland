@@ -369,6 +369,13 @@ void Surface::sendEnterOnce(wl_resource* output) {
     wl_surface_send_enter(resource_, output);
 }
 
+void Surface::sendLeave(wl_resource* output) {
+    auto found = std::find(enteredOutputs_.begin(), enteredOutputs_.end(), output);
+    if (found == enteredOutputs_.end()) return;
+    enteredOutputs_.erase(found);
+    wl_surface_send_leave(resource_, output);
+}
+
 void Surface::sendPreferredScale(int32_t scale) {
     if (wl_resource_get_version(resource_) >= 6) wl_surface_send_preferred_buffer_scale(resource_, scale);
 }

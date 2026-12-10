@@ -231,7 +231,7 @@ void Tablet::toolSample(WindowId window, ToolKind kind, const ToolSample& sample
     if (focus.surface && focus.window != window) leave(focus, kind, timeMs);
     // While touching, the pen stays with the surface it went down on.
     bool isHeld = focus.surface && focus.hasSample && focus.last.isDown;
-    double density = seat_.server().config().density;
+    double density = seat_.server().densityOf(*target);
     Surface* under = isHeld ? focus.surface : seat_.hitTest(*target, sample.xPx / density, sample.yPx / density).surface;
     if (under != focus.surface) leave(focus, kind, timeMs);
     if (!under) return;

@@ -271,8 +271,7 @@ void Presenter::setDmabuf(ASurfaceTransaction* t, Node& node, const NodeState& s
                                              onBufferReleased);
 }
 
-void Presenter::placeNode(ASurfaceTransaction* t, Node& node, const NodeState& state) {
-    double density = server_->config().density;
+void Presenter::placeNode(ASurfaceTransaction* t, Node& node, const NodeState& state, double density) {
     ASurfaceTransaction_setPosition(t, node.control, pixelsOf(state.x, density), pixelsOf(state.y, density));
     ASurfaceTransaction_setZOrder(t, node.control, state.parent ? state.z : kRootZ);
     ASurfaceTransaction_setVisibility(t, node.control,
@@ -327,6 +326,8 @@ void Presenter::present(const WindowFrame& frame) {
     WindowLayers& window = found->second;
     ASurfaceTransaction* t = ASurfaceTransaction_create();
     std::vector<ASurfaceControl*> released;
+    // The window's own display sets the scale: its pixels per logical unit.
+    double density = server_->densityOf(frame.window);
     for (NodeId id : frame.removed) removeNode(t, window, id, released);
     for (const NodeState& state : frame.nodes) {
         Node& node = nodeFor(window, state);
@@ -335,7 +336,7 @@ void Presenter::present(const WindowFrame& frame) {
             if (state.buffer->kind() == Buffer::Kind::Dmabuf) setDmabuf(t, node, state);
             setDamage(t, node.content, state.damage);
         }
-        placeNode(t, node, state);
+        placeNode(t, node, state, density);
     }
     watchFrame(t, frame.frameId);
     ASurfaceTransaction_apply(t);

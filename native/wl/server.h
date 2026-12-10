@@ -85,8 +85,20 @@ public:
     void setWindowStates(WindowId id, bool isMaximized, bool isFullscreen, bool isSuspended);
     void closeWindow(WindowId id);
     void setDensity(double density);
-    // The density of the display [window] shows on: its pixels over logical coordinates.
-    double densityOf(const Window&) const { return config_.density; }
+    // The displays: one wl_output each, with its own scale, size, refresh rate and place. Windows start on the
+    // primary one and move when Android's window does.
+    void setDisplay(const DisplayInfo& info);
+    void removeDisplay(DisplayId id);
+    void setWindowDisplay(WindowId id, DisplayId display);
+    void moveWindowsToPrimary(DisplayId from);
+    // The display [window] shows on, and its density: its pixels over logical coordinates.
+    const DisplayInfo& displayOf(const Window& window) const;
+    double densityOf(const Window& window) const { return displayOf(window).density; }
+    double densityOf(WindowId id) const;
+    template <typename F>
+    void forEachWindow(F fn) {
+        for (auto& entry : windows_) fn(*entry.second);
+    }
     void setKeymap(const std::vector<KeyLevels>& keys);
 
     // From the presenter.
@@ -99,6 +111,7 @@ private:
     struct PendingFrame {
         ResourceList callbacks;
         ResourceList feedbacks;
+        WindowId window = 0;
         bool isLatched = false;
     };
 

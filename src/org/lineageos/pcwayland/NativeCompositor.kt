@@ -209,6 +209,13 @@ object NativeCompositor {
     @JvmStatic external fun nativeKey(window: Int, code: Int, isPressed: Boolean, timeMs: Long)
     @JvmStatic external fun nativeSetKeymap(table: IntArray)
     @JvmStatic external fun nativeSetDensity(density: Float)
+
+    /** One Android display, added or changed: pixels, density, refresh rate and where it sits among the others in dp. */
+    @JvmStatic external fun nativeSetDisplay(id: Int, widthPx: Int, heightPx: Int, density: Float, refreshMilliHz: Int, leftDp: Int, topDp: Int)
+    @JvmStatic external fun nativeRemoveDisplay(id: Int)
+
+    /** The display [window]'s Activity is on: its wl_output, scale and size follow. */
+    @JvmStatic external fun nativeSetWindowDisplay(window: Int, display: Int)
     @JvmStatic external fun nativeTrayAction(item: Int, action: Int, argument: Int)
     @JvmStatic external fun nativeSetClip(kind: Int, data: ByteArray)
 

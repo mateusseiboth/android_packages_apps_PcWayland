@@ -36,6 +36,7 @@ class CompositorService : Service() {
     private val shortcutSync by lazy { ShortcutSync(this) }
     private val audio by lazy { AudioHub(this, AudioOutFormat.dirPath(SOCKET_ROOT, userId())) }
     private val settingsSync by lazy { SettingsSync(this) }
+    private val displays by lazy { DisplaySync(this) }
     private val openRequests by lazy { OpenRequests(this, OpenRequest.fifoPath(SOCKET_ROOT, userId())) }
     private val bridge by lazy { LinuxBridgeService(Bridge.socketPath(SOCKET_ROOT, userId()), userId(), listOf(app.notifications, app.portal)) }
 
@@ -62,6 +63,7 @@ class CompositorService : Service() {
         shortcutThread.quitSafely()
         audio.stop()
         settingsSync.stop()
+        displays.stop()
         openRequests.stop()
         bridge.stop()
         app.keyboards.stop()
@@ -80,6 +82,7 @@ class CompositorService : Service() {
 
     private fun startFifos() {
         audio.start()
+        displays.start()
         settingsSync.start()
         openRequests.start()
         bridge.start()

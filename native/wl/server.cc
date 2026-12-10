@@ -145,6 +145,7 @@ void Server::onSurfaceCommitted(Surface& surface) {
 
 void Server::onSurfaceDestroyed(Surface& surface) {
     std::erase(surfaces_, &surface);
+    outputs_->onSurfaceGone(surface);
     seat_->onSurfaceGone(surface);
     Window* window = surface.window();
     if (window && window->isPresentable()) schedulePresent(*window);
@@ -195,6 +196,7 @@ void Server::presentNow(Window& window) {
     }
     window.shownNodes = shown;
     auto pending = std::make_unique<PendingFrame>();
+    pending->window = window.id();
     collectFrameResources(window, *pending);
     scene_.present(frame);
     // The presenter copies shm pixels during present(): the client may reuse those buffers now.
@@ -221,7 +223,11 @@ void Server::onFramePresented(uint64_t frameId, uint64_t presentNs, uint32_t ref
                               uint32_t flags) {
     auto found = frames_.find(frameId);
     if (found == frames_.end()) return;
-    outputs_->sendPresented(found->second->feedbacks, presentNs, refreshNs, sequence, flags);
+    // The window's own display sets the refresh period (the presenter only knows the primary one).
+    Window* window = findWindow(found->second->window);
+    DisplayId display = window ? window->displayId : kPrimaryDisplay;
+    uint32_t period = uint32_t(1e12 / std::max(1, outputs_->displayOf(display).refreshMilliHz));
+    outputs_->sendPresented(found->second->feedbacks, display, presentNs, period ? period : refreshNs, sequence, flags);
     releaseFinishedFrame(frameId);
 }
 
@@ -315,8 +321,50 @@ void Server::closeWindow(WindowId id) {
 
 void Server::setDensity(double density) {
     config_.density = density;
-    outputs_->announceChanges();
-    for (auto& [id, window] : windows_) window->toplevel().xdg()->scheduleConfigure();
+    DisplayInfo primary = outputs_->displayOf(kPrimaryDisplay);
+    primary.density = density;
+    setDisplay(primary);
+}
+
+// Windows on the display hear its new scale and get a size in the new logical coordinates.
+void Server::setDisplay(const DisplayInfo& info) {
+    if (info.id == kPrimaryDisplay) {
+        config_.density = info.density;
+        config_.displayWidthPx = info.widthPx;
+        config_.displayHeightPx = info.heightPx;
+        config_.refreshMilliHz = info.refreshMilliHz;
+    }
+    outputs_->setDisplay(info);
+    for (auto& [id, window] : windows_) {
+        if (window->displayId == info.id) window->toplevel().xdg()->scheduleConfigure();
+    }
+}
+
+void Server::removeDisplay(DisplayId id) { outputs_->removeDisplay(id); }
+
+void Server::moveWindowsToPrimary(DisplayId from) {
+    for (auto& [id, window] : windows_) {
+        if (window->displayId != from) continue;
+        window->displayId = kPrimaryDisplay;
+        window->toplevel().xdg()->scheduleConfigure();
+    }
+}
+
+// The window moved to another display: its surface enters that display's outputs, with its scale, and the
+// client gets a size in the logical coordinates of the new one.
+void Server::setWindowDisplay(WindowId id, DisplayId display) {
+    Window* window = findWindow(id);
+    if (!window || window->displayId == display) return;
+    window->displayId = display;
+    if (Surface* surface = window->surface()) outputs_->enterSurface(*surface);
+    window->toplevel().xdg()->scheduleConfigure();
+}
+
+const DisplayInfo& Server::displayOf(const Window& window) const { return outputs_->displayOf(window.displayId); }
+
+double Server::densityOf(WindowId id) const {
+    auto found = windows_.find(id);
+    return found != windows_.end() ? displayOf(*found->second).density : outputs_->displayOf(kPrimaryDisplay).density;
 }
 
 void Server::setKeymap(const std::vector<KeyLevels>& keys) { seat_->setKeymap(buildKeymapText(keys)); }
