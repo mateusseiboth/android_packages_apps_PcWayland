@@ -42,7 +42,7 @@ bool gHasStylus = false;
 
 struct Callbacks {
     jmethodID mapped, changed, unmapped, request, drag, sized, cursor, lock, trayItem, trayRemoved, clipboard, textInput,
-        inputPanel, dragStart;
+        inputPanel, dragStart, keyMonitor;
 } gCallbacks;
 
 JNIEnv* envForThisThread() {
@@ -184,6 +184,16 @@ public:
         env->CallStaticVoidMethod(gClass, gCallbacks.clipboard, jint(kind), data);
         clearException(env);
         env->DeleteLocalRef(data);
+    }
+
+    // A key a container's screen reader took: the container as UTF-8 bytes.
+    void onKeyMonitor(const std::string& container, const KeyReport& report) override {
+        JNIEnv* env = envForThisThread();
+        jbyteArray name = bytesOf(env, container);
+        env->CallStaticVoidMethod(gClass, gCallbacks.keyMonitor, name, jboolean(report.isReleased),
+                                  jint(report.state), jint(report.keysym), jint(report.unichar), jint(report.keycode));
+        clearException(env);
+        env->DeleteLocalRef(name);
     }
 
     // The types the app offers go as one string, newline separated; the text and the file list as bytes (null
@@ -574,6 +584,33 @@ void nativeDragFailed(JNIEnv*, jclass) {
     post([](Server& server, Presenter&) { server.dnd().onStartFailed(); });
 }
 
+// The container a window's app runs in.
+void nativeSetWindowContainer(JNIEnv* env, jclass, jint window, jbyteArray container) {
+    post([window, name = utf8Of(env, container)](Server& server, Presenter&) mutable {
+        server.setWindowContainer(WindowId(window), std::move(name));
+    });
+}
+
+// What a container's screen reader grabbed: all keys, or its modifiers (keysyms) and its key combinations
+// (keysym and modifiers in pairs). Nothing grabbed clears it.
+void nativeSetKeyGrabs(JNIEnv* env, jclass, jbyteArray container, jboolean isAllKeys, jintArray modifiers,
+                       jintArray keystrokes) {
+    KeyGrabs grabs;
+    grabs.isAllKeys = isAllKeys;
+    auto read = [&](jintArray array) {
+        jsize length = env->GetArrayLength(array);
+        std::vector<jint> values(static_cast<size_t>(length));
+        env->GetIntArrayRegion(array, 0, length, values.data());
+        return values;
+    };
+    for (jint keysym : read(modifiers)) grabs.modifiers.insert(uint32_t(keysym));
+    std::vector<jint> pairs = read(keystrokes);
+    for (size_t i = 0; i + 1 < pairs.size(); i += 2) grabs.keystrokes.insert({uint32_t(pairs[i]), uint32_t(pairs[i + 1])});
+    post([name = utf8Of(env, container), grabs = std::move(grabs)](Server& server, Presenter&) mutable {
+        server.setKeyGrabs(name, std::move(grabs));
+    });
+}
+
 // A token Android made for a click on a Linux notification (LinuxNotifications): the app raises its window
 // with it, as with a token it asked for.
 void nativeAddActivationToken(JNIEnv* env, jclass, jstring token) {
@@ -631,6 +668,8 @@ const JNINativeMethod kMethods[] = {
     {"nativeDragDrop", "(IFF[B[B)V", reinterpret_cast<void*>(nativeDragDrop)},
     {"nativeDragEnd", "(Z)V", reinterpret_cast<void*>(nativeDragEnd)},
     {"nativeDragFailed", "()V", reinterpret_cast<void*>(nativeDragFailed)},
+    {"nativeSetWindowContainer", "(I[B)V", reinterpret_cast<void*>(nativeSetWindowContainer)},
+    {"nativeSetKeyGrabs", "([BZ[I[I)V", reinterpret_cast<void*>(nativeSetKeyGrabs)},
     {"nativeImeEdit", "(I[BII[BIIZ)V", reinterpret_cast<void*>(nativeImeEdit)},
 };
 
@@ -659,6 +698,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.clipboard = env->GetStaticMethodID(gClass, "onClipboard", "(I[B)V");
     gCallbacks.textInput = env->GetStaticMethodID(gClass, "onTextInput", "(IZII[BIIIIIIZZZ)V");
     gCallbacks.dragStart = env->GetStaticMethodID(gClass, "onDragStart", "(I[B[B[B)V");
+    gCallbacks.keyMonitor = env->GetStaticMethodID(gClass, "onKeyMonitor", "([BZIIII)V");
     gCallbacks.inputPanel = env->GetStaticMethodID(gClass, "onInputPanel", "(IZ)V");
     if (env->RegisterNatives(gClass, kMethods, jint(sizeof kMethods / sizeof kMethods[0])) != 0) return JNI_ERR;
     return JNI_VERSION_1_6;

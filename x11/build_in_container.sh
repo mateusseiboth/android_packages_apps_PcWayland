@@ -49,7 +49,7 @@ EOF
 
 # The tray, the notifications and the portal of every container session. /src is read-only: it builds in /build.
 build_tray() {
-	for program in pc-tray pc-tray-x11 pc-notifications pc-portal; do
+	for program in pc-tray pc-tray-x11 pc-notifications pc-portal pc-a11y; do
 		make -C "/src/$program" PROTOCOL_DIR=/protocol OUT="/build/$program"
 		install -D -m 755 "/build/$program/$program" "$OUT/bin/$program"
 	done
@@ -114,5 +114,6 @@ install -m 755 /src/xdg-open "$OUT/bin/xdg-open"
 # activation, and the "Android" entry that OpenURI falls back to (XDG_DATA_DIRS ends with the bundle's share).
 install -D -m 644 -t "$OUT/share/xdg-desktop-portal/portals" /src/portal/capivaos.portal /src/portal/gnome-keyring.portal \
 	/src/portal/capivaos-portals.conf
-install -D -m 644 -t "$OUT/share/dbus-1/services" /src/portal/org.freedesktop.impl.portal.desktop.capivaos.service
+install -D -m 644 -t "$OUT/share/dbus-1/services" /src/portal/org.freedesktop.impl.portal.desktop.capivaos.service \
+	/src/a11y/org.freedesktop.a11y.Manager.service
 install -D -m 644 -t "$OUT/share/applications" /src/portal/capivaos-android.desktop

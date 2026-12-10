@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.freedesktop.a11y.Manager
+Exec=/run/pc-x11/bin/pc-a11y

@@ -608,7 +608,37 @@ void Seat::sendModifiers(wl_client* client) {
     });
 }
 
+// The keysym the key makes now and the modifier bits (X11's) the screen reader sees with it.
+bool Seat::isKeyTakenByMonitor(WindowId id, uint32_t evdevCode, bool isPressed) {
+    auto taken = std::find(takenKeys_.begin(), takenKeys_.end(), evdevCode);
+    Window* window = server_.findWindow(id);
+    if (!window || window->container.empty() || !xkbState_) return false;
+    if (!isPressed && taken == takenKeys_.end()) return false;
+    if (isPressed && taken != takenKeys_.end()) return true;  // a repeat of a key it has
+    const KeyGrabs* grabs = server_.keyGrabsOf(window->container);
+    if (!grabs && isPressed) return false;
+    xkb_keysym_t keysym = xkb_state_key_get_one_sym(xkbState_, evdevCode + 8);
+    uint32_t state = xkb_state_serialize_mods(xkbState_, XKB_STATE_MODS_EFFECTIVE);
+    if (isPressed && !grabs->takesPress(keysym, state, !heldMonitorKeys_.empty())) return false;
+    if (isPressed) takenKeys_.push_back(evdevCode);
+    if (isPressed && grabs->isModifier(keysym)) heldMonitorKeys_.push_back(evdevCode);
+    if (!isPressed) {
+        takenKeys_.erase(taken);
+        std::erase(heldMonitorKeys_, evdevCode);
+    }
+    KeyReport report;
+    report.isReleased = !isPressed;
+    report.state = state;
+    report.keysym = keysym;
+    report.unichar = xkb_keysym_to_utf32(keysym);
+    report.keycode = uint16_t(evdevCode + 8);
+    server_.scene().onKeyMonitor(window->container, report);
+    return true;
+}
+
 void Seat::key(WindowId id, uint32_t evdevCode, bool isPressed, uint32_t timeMs) {
+    // Before the key changes any state: what a screen reader takes never reaches the app or the modifiers.
+    if (isKeyTakenByMonitor(id, evdevCode, isPressed)) return;
     auto known = std::find(pressedKeys_.begin(), pressedKeys_.end(), evdevCode);
     if (isPressed == (known != pressedKeys_.end())) return;
     if (isPressed) pressedKeys_.push_back(evdevCode);

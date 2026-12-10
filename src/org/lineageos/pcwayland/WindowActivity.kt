@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.OutcomeReceiver
 import android.view.KeyEvent
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import org.lineageos.pcwayland.core.Bounds
@@ -51,6 +52,14 @@ open class WindowActivity : Activity() {
         NativeCompositor.nativeSetWindowDisplay(window, displayId)
     }
 
+    // A Linux screen reader of the window's container reads it: the window announces itself once (Android says
+    // its title when it opens) and its content is not a node TalkBack would read again.
+    private fun setTalkBackQuiet() {
+        val isQuiet = hub.isTalkBackQuietFor(window)
+        view?.importantForAccessibility =
+            if (isQuiet) View.IMPORTANT_FOR_ACCESSIBILITY_NO else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+
     private fun sendDisplay() {
         val id = runCatching { display.displayId }.getOrNull() ?: return
         NativeCompositor.nativeSetWindowDisplay(window, id)
@@ -66,6 +75,7 @@ open class WindowActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         // Before the focus: the Linux app that gets it is offered the clip that is current now.
         if (hasFocus) hub.focusedWindow = window
+        if (hasFocus) setTalkBackQuiet()
         if (hasFocus) (application as WaylandApp).clipboard.sync()
         NativeCompositor.nativeFocus(window, hasFocus)
         if (hasFocus) view?.requestFocus()

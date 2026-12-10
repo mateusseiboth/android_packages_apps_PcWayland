@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/formats.h"
+#include "core/key_grabs.h"
 #include "core/keymap.h"
 #include "wl/resource_list.h"
 #include "wl/scene.h"
@@ -91,6 +92,10 @@ public:
     void removeDisplay(DisplayId id);
     void setWindowDisplay(WindowId id, DisplayId display);
     void moveWindowsToPrimary(DisplayId from);
+    // The container a window's app runs in, and what that container's screen reader grabbed (none: cleared).
+    void setWindowContainer(WindowId id, std::string container);
+    void setKeyGrabs(const std::string& container, KeyGrabs grabs);
+    const KeyGrabs* keyGrabsOf(const std::string& container) const;
     // The display [window] shows on, and its density: its pixels over logical coordinates.
     const DisplayInfo& displayOf(const Window& window) const;
     double densityOf(const Window& window) const { return displayOf(window).density; }
@@ -136,6 +141,7 @@ private:
     std::unique_ptr<PrimarySelection> primarySelection_;
     std::unique_ptr<Dnd> dnd_;
     std::map<WindowId, Window*> windows_;
+    std::map<std::string, KeyGrabs> keyGrabs_;
     std::vector<WindowId> presentQueue_;
     std::map<uint64_t, std::unique_ptr<PendingFrame>> frames_;
     std::vector<Surface*> surfaces_;

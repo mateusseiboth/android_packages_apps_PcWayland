@@ -73,6 +73,7 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     override fun onWindowMapped(window: Int, title: String, appId: String, parent: Int, width: Int, height: Int, isSelfDecorated: Boolean) {
         val record = Record(title, appId, width, height, isSelfDecorated, parent)
         records[window] = record
+        sendContainer(window, appId)
         open(window, record)
     }
 
@@ -80,6 +81,7 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         val record = records[window] ?: return
         record.title = title
         record.appId = appId
+        sendContainer(window, appId)
         record.activity?.updateTaskDescription()
     }
 
@@ -109,6 +111,25 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
 
     override fun onTextInput(window: Int, field: TextFieldReport) {
         records[window]?.activity?.view?.onTextInput(field)
+    }
+
+    // The window's keys are the screen reader's of the container its app runs in.
+    private fun sendContainer(window: Int, appId: String) {
+        val container = containerOf(appId) ?: return
+        NativeCompositor.nativeSetWindowContainer(window, container.encodeToByteArray())
+    }
+
+    /** The container the app a window of [appId] belongs to runs in; null when it is not a known Linux app. */
+    fun containerOf(appId: String): String? = AppCatalog(context).containerOfAppId(appId)
+
+    override fun onKeyMonitor(container: String, isReleased: Boolean, state: Int, keysym: Int, unichar: Int, keycode: Int) {
+        (context.applicationContext as WaylandApp).a11y.onKey(container, isReleased, state, keysym, unichar, keycode)
+    }
+
+    /** TalkBack has nothing to say over [window]: a screen reader of its container reads it. */
+    fun isTalkBackQuietFor(window: Int): Boolean {
+        val container = containerOf(records[window]?.appId.orEmpty()) ?: return false
+        return (context.applicationContext as WaylandApp).a11y.isTalkBackQuietFor(container)
     }
 
     override fun onDragStart(window: Int, types: List<String>, text: ByteArray?, uriList: ByteArray?) {

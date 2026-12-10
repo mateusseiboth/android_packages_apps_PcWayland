@@ -16,6 +16,9 @@ class WaylandApp : Application() {
     /** The containers' notifications (a service of the bridge, which CompositorService serves). */
     val notifications by lazy { LinuxNotifications(this) }
 
+    /** The containers' screen readers: Orca's key grabs and TalkBack (another service of the bridge). */
+    val a11y by lazy { LinuxA11y(this) }
+
     /** The containers' xdg-desktop-portal backend (another service of the bridge). */
     val portal by lazy { LinuxPortal(this) }
 

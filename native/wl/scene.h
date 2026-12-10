@@ -111,6 +111,16 @@ struct DragStart {
     std::optional<std::vector<uint8_t>> uriList;
 };
 
+// A key a screen reader asked to see (org.freedesktop.a11y.KeyboardMonitor's KeyEvent): the focused app did
+// not get it.
+struct KeyReport {
+    bool isReleased = false;
+    uint32_t state = 0;    // X11 modifier bits
+    uint32_t keysym = 0;
+    uint32_t unichar = 0;
+    uint16_t keycode = 0;  // evdev code + 8
+};
+
 class Scene {
 public:
     virtual ~Scene() = default;
@@ -139,6 +149,8 @@ public:
     // A Linux app started a drag in [window]: Android's drag and drop carries it (a global drag, so other
     // Linux windows and Android apps are targets). Answered by Server::onDragStartFailed when it cannot start.
     virtual void onDragStart(WindowId /*window*/, const DragStart&) {}
+    // A key went to a container's screen reader instead of the app (Server::setKeyGrabs).
+    virtual void onKeyMonitor(const std::string& /*container*/, const KeyReport&) {}
     // The window's text field changed: enabled, its kind, its text or where its cursor is.
     virtual void onTextInput(WindowId, const TextInputReport&) {}
     // zwp_text_input_v3.show_input_panel and hide_input_panel: the on-screen keyboard.

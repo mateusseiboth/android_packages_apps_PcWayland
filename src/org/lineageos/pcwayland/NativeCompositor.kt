@@ -39,6 +39,10 @@ object NativeCompositor {
         // A Linux app started a drag in the window: [types] it offers (Wayland MIME types), and the text and
         // the file list (text/uri-list) it gave, which an Android app that takes the drop receives.
         fun onDragStart(window: Int, types: List<String>, text: ByteArray?, uriList: ByteArray?) {}
+
+        // A key the container's screen reader grabbed (org.freedesktop.a11y.KeyboardMonitor): the focused app did
+        // not get it. [state] is X11's modifier bits, [keycode] the evdev code plus 8.
+        fun onKeyMonitor(container: String, isReleased: Boolean, state: Int, keysym: Int, unichar: Int, keycode: Int) {}
     }
 
     @Volatile
@@ -130,6 +134,10 @@ object NativeCompositor {
 
     @JvmStatic
     fun onInputPanel(window: Int, isShown: Boolean) = onMain { onInputPanel(window, isShown) }
+
+    @JvmStatic
+    fun onKeyMonitor(container: ByteArray, isReleased: Boolean, state: Int, keysym: Int, unichar: Int, keycode: Int) =
+        onMain { onKeyMonitor(container.decodeToString(), isReleased, state, keysym, unichar, keycode) }
 
     /** The types come as one string, one per line. */
     @JvmStatic
@@ -239,6 +247,12 @@ object NativeCompositor {
 
     /** An xdg_activation_v1 token made here (a click on a Linux notification), good once, as the compositor's. */
     @JvmStatic external fun nativeAddActivationToken(token: String)
+
+    /** The container [window]'s app runs in (UTF-8): the one whose screen reader sees the window's keys first. */
+    @JvmStatic external fun nativeSetWindowContainer(window: Int, container: ByteArray)
+
+    /** What [container]'s screen reader grabbed: all keys, or modifiers (keysyms) and (keysym, modifiers) pairs; none clears it. */
+    @JvmStatic external fun nativeSetKeyGrabs(container: ByteArray, isAllKeys: Boolean, modifiers: IntArray, keystrokes: IntArray)
 
     @JvmStatic external fun nativeDragOver(window: Int, x: Float, y: Float, types: ByteArray)
     @JvmStatic external fun nativeDragLeave()
