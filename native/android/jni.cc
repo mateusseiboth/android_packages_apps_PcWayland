@@ -593,10 +593,11 @@ void nativeSetWindowContainer(JNIEnv* env, jclass, jint window, jbyteArray conta
 
 // What a container's screen reader grabbed: all keys, or its modifiers (keysyms) and its key combinations
 // (keysym and modifiers in pairs). Nothing grabbed clears it.
-void nativeSetKeyGrabs(JNIEnv* env, jclass, jbyteArray container, jboolean isAllKeys, jintArray modifiers,
-                       jintArray keystrokes) {
+void nativeSetKeyGrabs(JNIEnv* env, jclass, jbyteArray container, jboolean isAllKeys, jboolean isWatching,
+                       jintArray modifiers, jintArray keystrokes) {
     KeyGrabs grabs;
     grabs.isAllKeys = isAllKeys;
+    grabs.isWatching = isWatching;
     auto read = [&](jintArray array) {
         jsize length = env->GetArrayLength(array);
         std::vector<jint> values(static_cast<size_t>(length));
@@ -669,7 +670,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeDragEnd", "(Z)V", reinterpret_cast<void*>(nativeDragEnd)},
     {"nativeDragFailed", "()V", reinterpret_cast<void*>(nativeDragFailed)},
     {"nativeSetWindowContainer", "(I[B)V", reinterpret_cast<void*>(nativeSetWindowContainer)},
-    {"nativeSetKeyGrabs", "([BZ[I[I)V", reinterpret_cast<void*>(nativeSetKeyGrabs)},
+    {"nativeSetKeyGrabs", "([BZZ[I[I)V", reinterpret_cast<void*>(nativeSetKeyGrabs)},
     {"nativeImeEdit", "(I[BII[BIIZ)V", reinterpret_cast<void*>(nativeImeEdit)},
 };
 

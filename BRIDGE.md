@@ -163,9 +163,9 @@ compositor, which takes the keys of the container's windows.
 
 ### Client to Android: `a11y.grabs`
 
-`{"type":"a11y.grabs","all":false,"modifiers":[65379,65509],"keystrokes":[[65379,0],[107,4]]}`
+`{"type":"a11y.grabs","all":false,"watch":false,"modifiers":[65379,65509],"keystrokes":[[65379,0],[107,4]]}`
 
-The whole state each time (and after every hello): `all` is `GrabKeyboard`, `modifiers` the keysyms the screen
+The whole state each time (and after every hello): `all` is `GrabKeyboard`, `watch` is `WatchKeyboard` (every key is sent as `a11y.key` and none is taken from the app), `modifiers` the keysyms the screen
 reader uses as its own modifiers, `keystrokes` its `(keysym, modifiers)` pairs, the modifiers being X11's bits
 (Shift 1, Lock 2, Control 4, Mod1 8, Mod2 16, Mod4 64; Lock and Mod2 never count in a match). Nothing grabbed
 gives the keys back to the apps; so does the end of the connection. A key press the screen reader takes is

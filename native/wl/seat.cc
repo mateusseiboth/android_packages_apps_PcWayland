@@ -613,16 +613,17 @@ bool Seat::isKeyTakenByMonitor(WindowId id, uint32_t evdevCode, bool isPressed) 
     auto taken = std::find(takenKeys_.begin(), takenKeys_.end(), evdevCode);
     Window* window = server_.findWindow(id);
     if (!window || window->container.empty() || !xkbState_) return false;
-    if (!isPressed && taken == takenKeys_.end()) return false;
     if (isPressed && taken != takenKeys_.end()) return true;  // a repeat of a key it has
     const KeyGrabs* grabs = server_.keyGrabsOf(window->container);
-    if (!grabs && isPressed) return false;
+    bool isTaken = taken != takenKeys_.end();
     xkb_keysym_t keysym = xkb_state_key_get_one_sym(xkbState_, evdevCode + 8);
     uint32_t state = xkb_state_serialize_mods(xkbState_, XKB_STATE_MODS_EFFECTIVE);
-    if (isPressed && !grabs->takesPress(keysym, state, !heldMonitorKeys_.empty())) return false;
-    if (isPressed) takenKeys_.push_back(evdevCode);
-    if (isPressed && grabs->isModifier(keysym)) heldMonitorKeys_.push_back(evdevCode);
-    if (!isPressed) {
+    if (isPressed && grabs) isTaken = grabs->takesPress(keysym, state, !heldMonitorKeys_.empty());
+    bool isWatched = grabs && grabs->isWatching;
+    if (!isTaken && !isWatched) return false;
+    if (isTaken && isPressed) takenKeys_.push_back(evdevCode);
+    if (isTaken && isPressed && grabs->isModifier(keysym)) heldMonitorKeys_.push_back(evdevCode);
+    if (isTaken && !isPressed) {
         takenKeys_.erase(taken);
         std::erase(heldMonitorKeys_, evdevCode);
     }
@@ -633,7 +634,8 @@ bool Seat::isKeyTakenByMonitor(WindowId id, uint32_t evdevCode, bool isPressed) 
     report.unichar = xkb_keysym_to_utf32(keysym);
     report.keycode = uint16_t(evdevCode + 8);
     server_.scene().onKeyMonitor(window->container, report);
-    return true;
+    // A watcher only hears the key: the app gets it unless a grab took it.
+    return isTaken;
 }
 
 void Seat::key(WindowId id, uint32_t evdevCode, bool isPressed, uint32_t timeMs) {

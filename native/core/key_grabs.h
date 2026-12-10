@@ -14,10 +14,11 @@ constexpr uint32_t kModifierMatchMask = ~uint32_t(2 | 16);
 
 struct KeyGrabs {
     bool isAllKeys = false;                              // GrabKeyboard
+    bool isWatching = false;                             // WatchKeyboard: every key is reported, none taken
     std::set<uint32_t> modifiers;                        // keysyms of the screen reader's own modifiers
     std::set<std::pair<uint32_t, uint32_t>> keystrokes;  // (keysym, modifiers)
 
-    bool isEmpty() const { return !isAllKeys && modifiers.empty() && keystrokes.empty(); }
+    bool isEmpty() const { return !isAllKeys && !isWatching && modifiers.empty() && keystrokes.empty(); }
     bool isModifier(uint32_t keysym) const { return modifiers.count(keysym) != 0; }
     // A key press the screen reader takes: a grabbed key, a modifier of its own, a combination it listed,
     // or any key while one of its modifiers is held ([isModifierHeld]).
