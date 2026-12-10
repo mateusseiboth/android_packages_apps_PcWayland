@@ -59,6 +59,8 @@ class LaunchActivity : Activity() {
             val result = DaemonConnection.withClient { client ->
                 // Connecting makes pc-containerd create the socket folder: serve before the app connects.
                 if (!app.ensureCompositor()) return@withClient null
+                // The name servers first: the container may be stopped, or running on an older network.
+                client.start(shortcut.app.container, findDnsServers(context))
                 client.exec(shortcut.app.container, argv, Launch.environment(), shortcut.app.workDir)
             }
             if (result is DaemonResult.Ok) return

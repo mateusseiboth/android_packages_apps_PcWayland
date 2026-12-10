@@ -279,6 +279,11 @@ as the app's jump list at the top of its menu (taskbar, All Apps, desktop), each
 matches the keywords; the App Library puts the app in Linux apps and in the category its XDG categories name
 (Game, Office, Graphics, WebBrowser...). "App info" and "Uninstall" open PcWayland's screens (below).
 
+**Name servers.** Before it runs an app, `LaunchActivity` asks pc-containerd to `start` the container with the
+current network's name servers (`NetworkInfo.findDnsServers`, the same choice as PcTerminal's), which rewrites the
+container's `/etc/resolv.conf` also when it already runs: a container started by a launcher entry, or left running on
+another network, keeps working on a hotspot or a new Wi-Fi.
+
 **Terminal apps.** An entry with `Terminal=true` (htop, vim, mc) is listed too and opens in a new Terminal tab:
 `LaunchActivity` starts PcTerminal's `RunActivity` (signature permission `org.lineageos.pcterminal.permission.RUN`)
 with the container, the argv and the folder; the tab closes when the program ends.

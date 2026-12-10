@@ -29,6 +29,9 @@
 
     <!-- The containers' portal (LinuxPortal): the screen stays on while a Linux app blocks idle, and a Linux
          app's screenshot is Android's capture of the display. -->
+    <!-- The name servers a launcher entry hands pc-containerd when it starts a container (NetworkInfo). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_FRAME_BUFFER" />
 
