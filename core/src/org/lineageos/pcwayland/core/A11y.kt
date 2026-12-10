@@ -3,11 +3,13 @@ package org.lineageos.pcwayland.core
 /** What a container's screen reader asked to see before the focused app: [isAllKeys], or the rest. */
 class KeyGrabRequest(
     val isAllKeys: Boolean,
+    /** WatchKeyboard: every key is reported to the screen reader and none is taken from the app. */
+    val isWatching: Boolean,
     val modifiers: IntArray,
     /** (keysym, modifiers) pairs, flat. */
     val keystrokes: IntArray,
 ) {
-    val isEmpty get() = !isAllKeys && modifiers.isEmpty() && keystrokes.isEmpty()
+    val isEmpty get() = !isAllKeys && !isWatching && modifiers.isEmpty() && keystrokes.isEmpty()
 }
 
 /**
@@ -24,7 +26,7 @@ object A11y {
         val modifiers = message.list("modifiers").filterIsInstance<Long>().map { it.toInt() }
         val pairs = message.list("keystrokes").filterIsInstance<List<*>>().filter { it.size == 2 }
             .flatMap { pair -> pair.filterIsInstance<Long>().map { it.toInt() } }
-        return KeyGrabRequest(message.flag("all"), modifiers.toIntArray(), pairs.toIntArray())
+        return KeyGrabRequest(message.flag("all"), message.flag("watch"), modifiers.toIntArray(), pairs.toIntArray())
     }
 
     fun keyOf(isReleased: Boolean, state: Int, keysym: Int, unichar: Int, keycode: Int) = BridgeMessage(

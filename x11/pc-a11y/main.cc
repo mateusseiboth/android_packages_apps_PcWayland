@@ -51,6 +51,8 @@ public:
 public:
     static int onGrabKeyboard(sd_bus_message* m, void* userdata, sd_bus_error*);
     static int onUngrabKeyboard(sd_bus_message* m, void* userdata, sd_bus_error*);
+    static int onWatchKeyboard(sd_bus_message* m, void* userdata, sd_bus_error*);
+    static int onUnwatchKeyboard(sd_bus_message* m, void* userdata, sd_bus_error*);
     static int onSetKeyGrabs(sd_bus_message* m, void* userdata, sd_bus_error*);
     static int onOwnerChanged(sd_bus_message* m, void* userdata, sd_bus_error*);
 
@@ -74,6 +76,7 @@ public:
     uint64_t readyConnection_ = 0;
     std::string owner_;
     bool isAllKeys_ = false;
+    bool isWatching_ = false;
     std::set<uint32_t> modifiers_;
     std::set<std::pair<uint32_t, uint32_t>> keystrokes_;
 };
@@ -93,12 +96,13 @@ void Monitor::sendGrabs() {
         keystrokes += (keystrokes.size() > 1 ? "," : "") + std::string("[") + std::to_string(keysym) + "," +
                       std::to_string(mods) + "]";
     }
-    bridge_.send(JsonObject().text("type", "a11y.grabs").flag("all", isAllKeys_).raw("modifiers", modifiers + "]")
+    bridge_.send(JsonObject().text("type", "a11y.grabs").flag("all", isAllKeys_).flag("watch", isWatching_).raw("modifiers", modifiers + "]")
                      .raw("keystrokes", keystrokes + "]").line());
 }
 
 void Monitor::clear() {
     isAllKeys_ = false;
+    isWatching_ = false;
     modifiers_.clear();
     keystrokes_.clear();
     owner_.clear();
@@ -109,6 +113,22 @@ int Monitor::onGrabKeyboard(sd_bus_message* m, void* userdata, sd_bus_error*) {
     auto* self = static_cast<Monitor*>(userdata);
     self->take(m);
     self->isAllKeys_ = true;
+    self->sendGrabs();
+    return sd_bus_reply_method_return(m, nullptr);
+}
+
+// libatspi calls it when its device is made: every key is reported, none is taken.
+int Monitor::onWatchKeyboard(sd_bus_message* m, void* userdata, sd_bus_error*) {
+    auto* self = static_cast<Monitor*>(userdata);
+    self->take(m);
+    self->isWatching_ = true;
+    self->sendGrabs();
+    return sd_bus_reply_method_return(m, nullptr);
+}
+
+int Monitor::onUnwatchKeyboard(sd_bus_message* m, void* userdata, sd_bus_error*) {
+    auto* self = static_cast<Monitor*>(userdata);
+    self->isWatching_ = false;
     self->sendGrabs();
     return sd_bus_reply_method_return(m, nullptr);
 }
@@ -160,6 +180,8 @@ const sd_bus_vtable kVtable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("GrabKeyboard", "", "", Monitor::onGrabKeyboard, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("UngrabKeyboard", "", "", Monitor::onUngrabKeyboard, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("WatchKeyboard", "", "", Monitor::onWatchKeyboard, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("UnwatchKeyboard", "", "", Monitor::onUnwatchKeyboard, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("SetKeyGrabs", "aua(uu)", "", Monitor::onSetKeyGrabs, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_SIGNAL("KeyEvent", "buuuq", 0),
     SD_BUS_VTABLE_END,
@@ -187,13 +209,21 @@ void Monitor::onBridgeMessage(const Fields& fields) {
     sendGrabs();  // what Android forgot with the last connection goes again
 }
 
-// A key the compositor took from the app: the screen reader hears it as the interface's KeyEvent.
+// A key the compositor took from the app (or any key, while watched): the screen reader hears it as the interface's KeyEvent.
 void Monitor::emitKey(const Fields& fields) {
     auto released = fields.find("released");
     int isReleased = released != fields.end() && released->second == "true";
-    sd_bus_emit_signal(bus_, kObjectPath, kInterface, "KeyEvent", "buuuq", isReleased, uint32_t(numberOf(fields, "state")),
-                       uint32_t(numberOf(fields, "keysym")), uint32_t(numberOf(fields, "unichar")),
-                       uint16_t(numberOf(fields, "keycode")));
+    if (owner_.empty()) return;
+    // Unicast to the client that grabbed or watches, as Mutter does.
+    sd_bus_message* signal = nullptr;
+    if (sd_bus_message_new_signal(bus_, &signal, kObjectPath, kInterface, "KeyEvent") < 0) return;
+    if (sd_bus_message_set_destination(signal, owner_.c_str()) >= 0 &&
+        sd_bus_message_append(signal, "buuuq", isReleased, uint32_t(numberOf(fields, "state")),
+                              uint32_t(numberOf(fields, "keysym")), uint32_t(numberOf(fields, "unichar")),
+                              uint16_t(numberOf(fields, "keycode"))) >= 0) {
+        sd_bus_send(bus_, signal, nullptr);
+    }
+    sd_bus_message_unref(signal);
 }
 
 sd_bus* openBus() {

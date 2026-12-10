@@ -29,13 +29,13 @@ class LinuxA11y(private val context: Context) : BridgeHandler {
             return
         }
         val grabs = A11y.grabsOf(message)
-        NativeCompositor.nativeSetKeyGrabs(peer.container.encodeToByteArray(), grabs.isAllKeys, grabs.modifiers, grabs.keystrokes)
+        NativeCompositor.nativeSetKeyGrabs(peer.container.encodeToByteArray(), grabs.isAllKeys, grabs.isWatching, grabs.modifiers, grabs.keystrokes)
     }
 
     // Its grabs go with it: the keys are the app's again.
     override fun onDisconnected(peer: BridgePeer) {
         if (!peers.remove(peer.container, peer)) return
-        NativeCompositor.nativeSetKeyGrabs(peer.container.encodeToByteArray(), false, IntArray(0), IntArray(0))
+        NativeCompositor.nativeSetKeyGrabs(peer.container.encodeToByteArray(), false, false, IntArray(0), IntArray(0))
     }
 
     /** A key the compositor took for [container]'s screen reader (main thread). */

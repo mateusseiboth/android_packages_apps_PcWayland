@@ -252,7 +252,7 @@ object NativeCompositor {
     @JvmStatic external fun nativeSetWindowContainer(window: Int, container: ByteArray)
 
     /** What [container]'s screen reader grabbed: all keys, or modifiers (keysyms) and (keysym, modifiers) pairs; none clears it. */
-    @JvmStatic external fun nativeSetKeyGrabs(container: ByteArray, isAllKeys: Boolean, modifiers: IntArray, keystrokes: IntArray)
+    @JvmStatic external fun nativeSetKeyGrabs(container: ByteArray, isAllKeys: Boolean, isWatching: Boolean, modifiers: IntArray, keystrokes: IntArray)
 
     @JvmStatic external fun nativeDragOver(window: Int, x: Float, y: Float, types: ByteArray)
     @JvmStatic external fun nativeDragLeave()
