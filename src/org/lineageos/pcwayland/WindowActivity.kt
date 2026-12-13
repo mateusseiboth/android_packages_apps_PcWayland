@@ -43,6 +43,8 @@ open class WindowActivity : Activity() {
         super.onStart()
         isStopped = false
         sendDisplay()
+        // Posted: requestFullscreenMode needs the Activity resumed, which is after onStart.
+        view?.post { hub.takePendingFullscreen(window)?.let(::onClientRequest) }
         sendStates()
     }
 

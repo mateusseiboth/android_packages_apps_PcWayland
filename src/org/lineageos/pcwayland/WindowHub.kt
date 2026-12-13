@@ -28,6 +28,8 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         val isSelfDecorated: Boolean,
         val parent: Int = 0,
         var activity: WindowActivity? = null,
+        // A full screen request that came before the Activity existed (a game asks while it maps).
+        var pendingFullscreen: WindowRequest? = null,
     )
 
     /** The Activity a window opens in, and the height of the caption Android draws above it. */
@@ -90,7 +92,16 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     }
 
     override fun onWindowRequest(window: Int, request: WindowRequest) {
-        records[window]?.activity?.onClientRequest(request)
+        val record = records[window] ?: return
+        val activity = record.activity
+        if (activity != null) return activity.onClientRequest(request)
+        if (request in FULLSCREEN_REQUESTS) record.pendingFullscreen = request
+    }
+
+    /** The full screen request a window made before its Activity was up, once. */
+    fun takePendingFullscreen(window: Int): WindowRequest? {
+        val record = records[window] ?: return null
+        return record.pendingFullscreen.also { record.pendingFullscreen = null }
     }
 
     override fun onWindowDrag(window: Int, edges: Int) {
@@ -186,6 +197,7 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
 
     companion object {
         private const val REOPEN_DELAY_MS = 1500L
+        private val FULLSCREEN_REQUESTS = setOf(WindowRequest.FULLSCREEN, WindowRequest.EXIT_FULLSCREEN)
 
         /** Launcher3 reads it (LinuxApps.TASK_PREFIX): change both together. */
         private const val TASK_APP_PREFIX = "org.lineageos.pcwayland.app:"

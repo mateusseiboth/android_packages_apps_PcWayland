@@ -88,7 +88,8 @@ Linux screen reader (Orca) can run in a container.
    app's desktop file names (looked up by app id).
 5. Unmapping or destroying the toplevel finishes the Activity. Closing the Activity sends
    `xdg_toplevel.close`; if the client still has the window mapped 1.5 s later, the Activity comes back.
-6. `set_fullscreen` uses `Activity.requestFullscreenMode`, `set_minimized` moves the task back
+6. `set_fullscreen` uses `Activity.requestFullscreenMode`; one that comes before the window is mapped (SDL, Wine and
+   xwayland-satellite ask that way) is kept and applied once the Activity is up. `set_minimized` moves the task back
    (`moveTaskToBack`). `set_maximized` moves the freeform task over the display without its bars
    (`AppTask.moveTaskTo`, the window repositioning API) and `unset_maximized` puts it back where it was.
    A window filling those bounds, or a task that is not freeform, gets the `maximized` configure state,
