@@ -469,10 +469,18 @@ struct ToplevelRequests {
     static void setMaximized(wl_client*, wl_resource* r) { request(r, WindowRequest::Maximize); }
     static void unsetMaximized(wl_client*, wl_resource* r) { request(r, WindowRequest::ExitMaximize); }
     static void setFullscreen(wl_client*, wl_resource* r, wl_resource*) {
+        remember(r, true);
         request(r, WindowRequest::Fullscreen);
     }
     static void unsetFullscreen(wl_client*, wl_resource* r) {
+        remember(r, false);
         request(r, WindowRequest::ExitFullscreen);
+    }
+
+    // Kept for a window the scene does not know yet: onMapped replays it.
+    static void remember(wl_resource* r, bool wantsFullscreen) {
+        XdgToplevel* t = self(r);
+        if (t && t->window_) t->window_->wantsFullscreen = wantsFullscreen;
     }
     static void setMinimized(wl_client*, wl_resource* r) { request(r, WindowRequest::Minimize); }
 };
@@ -591,6 +599,7 @@ void XdgToplevel::onMapped() {
     window_->isSelfDecorated = isSelfDecorated();
     window_->hasAnnounced = true;
     xdg_->server().scene().onWindowMapped(window_->id(), window_->info());
+    if (window_->wantsFullscreen) xdg_->server().scene().onWindowRequest(window_->id(), WindowRequest::Fullscreen);
 }
 
 void XdgToplevel::onUnmapped() {

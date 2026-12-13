@@ -60,6 +60,9 @@ public:
     bool isSuspended = false;
     bool isSelfDecorated = false;  // decided when the scene learns of it
     bool hasAnnounced = false;  // the scene knows it (onWindowMapped sent)
+    // set_fullscreen came (SDL, Wine and xwayland-satellite send it before the first commit, when the scene does not
+    // know the window yet): onMapped passes it on.
+    bool wantsFullscreen = false;
     std::vector<NodeId> shownNodes;  // nodes the last frame carried
     // The last Scene::onWindowSized (cleared on attach, so a new Activity hears it again).
     Size sizedClientPx;
