@@ -21,6 +21,8 @@ open class WindowActivity : Activity() {
     private var window = 0
     private var isFinishingByClient = false
     private var isFullscreenRequested = false
+    // The task really was full screen: leaving it afterwards is Android's doing, not a pending request.
+    private var hasEnteredFullscreen = false
     private var isStopped = false
     private var boundsBeforeMaximize: Bounds? = null
     private val task = TaskBounds(this)
@@ -85,6 +87,7 @@ open class WindowActivity : Activity() {
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (isInMultiWindowMode && hasEnteredFullscreen) leaveFullscreen()
         sendStates()
     }
 
@@ -161,13 +164,25 @@ open class WindowActivity : Activity() {
         getSystemService(ActivityManager::class.java).appTasks.firstOrNull { it.taskInfo?.taskId == taskId }?.moveToFront()
     }
 
+    // Android took the task out of full screen (immersive exit, maximize, restore): the client hears it through
+    // the next configure, which no longer carries the state.
+    private fun leaveFullscreen() {
+        hasEnteredFullscreen = false
+        isFullscreenRequested = false
+        setSystemBarsHidden(false)
+    }
+
     private fun setFullscreen(isOn: Boolean) {
         isFullscreenRequested = isOn
+        if (!isOn) hasEnteredFullscreen = false
         setSystemBarsHidden(isOn)
         val mode = if (isOn) FULLSCREEN_MODE_REQUEST_ENTER else FULLSCREEN_MODE_REQUEST_EXIT
         requestFullscreenMode(mode, object : OutcomeReceiver<Void, Throwable> {
             override fun onResult(result: Void?) = sendStates()
-            override fun onError(error: Throwable) = sendStates()
+            override fun onError(error: Throwable) {
+                if (isOn && isInMultiWindowMode) leaveFullscreen()
+                sendStates()
+            }
         })
     }
 
@@ -184,6 +199,7 @@ open class WindowActivity : Activity() {
 
     private fun sendStates() {
         val isFullscreen = isFullscreenRequested && !isInMultiWindowMode
+        if (isFullscreen) hasEnteredFullscreen = true
         val isMaximized = (!isInMultiWindowMode && !isFullscreen) || task.isMaximized()
         NativeCompositor.nativeStates(window, isMaximized, isFullscreen, isStopped)
     }
