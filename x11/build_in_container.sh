@@ -102,15 +102,21 @@ point_at_the_bundle() {
 	done
 }
 
-build_xwayland
-build_launcher
-build_tray
-copy_programs
-copy_mesa
-copy_libraries
+# The "=== x11 stage N/M" lines are what pcbuild reads for the progress bar.
+STAGES=9
+stage() { echo "=== x11 stage $1/$STAGES $2"; }
+stage 1 xwayland; build_xwayland
+stage 2 launcher; build_launcher
+stage 3 tray; build_tray
+stage 4 programs; copy_programs
+stage 5 mesa; copy_mesa
+stage 6 libraries; copy_libraries
+stage 7 strip
 # Before patchelf: strip rewrites the sections patchelf moved, and the loader then finds no symbol versions.
 strip --strip-unneeded "$OUT"/bin/* 2>/dev/null || true
+stage 8 patchelf
 point_at_the_bundle
+stage 9 data-and-pins
 # Scripts after the ELF steps: patchelf refuses them. xdg-open sends links and files to Android.
 install -m 755 /src/xdg-open "$OUT/bin/xdg-open"
 # The portal's data: xdg-desktop-portal's backends and portals.conf (XDG_DESKTOP_PORTAL_DIR), pc-portal's D-Bus
@@ -120,3 +126,5 @@ install -D -m 644 -t "$OUT/share/xdg-desktop-portal/portals" /src/portal/capivao
 install -D -m 644 -t "$OUT/share/dbus-1/services" /src/portal/org.freedesktop.impl.portal.desktop.capivaos.service \
 	/src/a11y/org.freedesktop.a11y.Manager.service
 install -D -m 644 -t "$OUT/share/applications" /src/portal/capivaos-android.desktop
+# What dnf installed in this container, for pcbuild verify (the Fedora tag moves, so the NEVRA list is the record).
+rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | LC_ALL=C sort > "$OUT/.pins"
