@@ -124,7 +124,7 @@ open class WindowActivity : Activity() {
     fun showNotResponding(onWait: () -> Unit, onClose: () -> Unit) {
         if (isFinishing || isDestroyed) return
         dismissNotResponding()
-        notResponding = AlertDialog.Builder(this)
+        notResponding = AlertDialog.Builder(this, R.style.Theme_PcWayland_GlassDialog)
             .setTitle(getString(R.string.not_responding_title, hub.recordOf(window)?.title.orEmpty()))
             .setPositiveButton(R.string.not_responding_close) { _, _ -> onClose() }
             .setNegativeButton(R.string.not_responding_wait) { _, _ -> onWait() }

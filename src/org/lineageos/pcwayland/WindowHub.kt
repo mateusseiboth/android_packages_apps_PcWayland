@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import org.lineageos.pcwayland.core.Bounds
+import org.lineageos.pcwayland.core.DaemonResult
 import org.lineageos.pcwayland.core.TextFieldReport
 import org.lineageos.pcwayland.core.WindowPlacement
 import org.lineageos.pcwayland.core.WindowRequest
@@ -98,8 +99,29 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         activity.showNotResponding(onWait = { watchClose(window, record) }, onClose = { forceClose(window) })
     }
 
-    // The connection goes (and the process, when it is the app's own): the toplevel unmaps and the task finishes.
-    private fun forceClose(window: Int) = NativeCompositor.nativeForceClose(window)
+    // Close app: pc-containerd ends the app's process (the pid is asked from the compositor first), then the window goes.
+    private fun forceClose(window: Int) = NativeCompositor.nativeAskClientPid(window)
+
+    override fun onWindowClientPid(window: Int, pid: Int) {
+        val record = records[window]
+        if (record == null || pid <= 1) return NativeCompositor.nativeForceClose(window)
+        val container = containerOf(record.appId)
+        val title = record.title
+        val appId = record.appId
+        Thread {
+            endApp(pid, container, title, appId)
+            main.post { NativeCompositor.nativeForceClose(window) }
+        }.start()
+    }
+
+    // A Wayland app is ended by its pid. The client of an X11 window is xwayland-satellite, which stays: the X11 app
+    // is found in its container by the window's title and class (pc-x11-kill reads _NET_WM_PID) and ended there.
+    private fun endApp(pid: Int, container: String?, title: String, appId: String) {
+        DaemonConnection.withClient { client ->
+            val isX11 = (client.kill(pid) as? DaemonResult.Ok)?.value == true
+            if (isX11 && container != null) client.exec(container, listOf(X11_KILL, title, appId), emptyMap())
+        }
+    }
 
     /**
      * The system removed the task (not a user close: a package update, a stopped user, a desktop limit): the app
@@ -250,6 +272,7 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     companion object {
         private const val REOPEN_DELAY_MS = 1500L
         private const val UNRESPONSIVE_MS = 8000L
+        private const val X11_KILL = "/run/pc-x11/bin/pc-x11-kill"
         private val FULLSCREEN_REQUESTS = setOf(WindowRequest.FULLSCREEN, WindowRequest.EXIT_FULLSCREEN)
 
         /** Launcher3 reads it (LinuxApps.TASK_PREFIX): change both together. */

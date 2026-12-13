@@ -106,6 +106,12 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
         }
     }
 
+    /**
+     * Ends the app of a window that does not answer a close, by its host [pid] (SIGTERM, SIGKILL after a grace).
+     * True in the result when the process is the X11 bridge: nothing was ended and the X11 app must be found.
+     */
+    fun kill(pid: Int): DaemonResult<Boolean> = request(mapOf("cmd" to "kill", "pid" to pid)) { reply -> reply["x11"] == true }
+
     /** Android's settings for the containers ([AndroidSettings]); the number of running containers updated. */
     fun settings(values: AndroidSettings): DaemonResult<Int> =
         request(mapOf("cmd" to "settings") + values.toFields()) { reply -> (reply["applied"] as? Number)?.toInt() ?: 0 }

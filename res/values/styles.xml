@@ -17,4 +17,14 @@
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
+
+    <!-- A dialog of our own windows (not responding): Material, dialog radius 28dp, a translucent panel over a
+         blur of what is behind (panels 70% light, 65% dark, blur 48dp: the desktop's glass). -->
+    <style name="Theme.PcWayland.GlassDialog" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_glass</item>
+        <item name="android:windowBackgroundBlurRadius">48dp</item>
+        <item name="android:windowBlurBehindEnabled">true</item>
+        <item name="android:windowBlurBehindRadius">48dp</item>
+        <item name="android:backgroundDimAmount">0.2</item>
+    </style>
 </resources>

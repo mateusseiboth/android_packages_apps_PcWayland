@@ -3,11 +3,7 @@
 #include <wayland-server-protocol.h>
 #include <wayland-server.h>
 
-#include <signal.h>
-
 #include <algorithm>
-#include <fstream>
-#include <string>
 #include <ctime>
 
 #include "wl/activation.h"
@@ -323,33 +319,19 @@ void Server::closeWindow(WindowId id) {
     if (window) window->toplevel().sendClose();
 }
 
-namespace {
-
-// /proc/<pid>/comm of xwayland-satellite (the kernel keeps 15 characters). A process whose name cannot be
-// read (a container's /proc is hidden from this uid) counts as the X11 bridge: not killing is the safe side.
-bool isX11Bridge(pid_t pid) {
-    std::ifstream comm("/proc/" + std::to_string(pid) + "/comm");
-    std::string name;
-    if (!std::getline(comm, name)) return true;
-    return name.rfind("xwayland-satell", 0) == 0;
-}
-
-}  // namespace
-
-void Server::forceCloseWindow(WindowId id) {
-    Window* window = findWindow(id);
-    if (!window) return;
-    wl_client* client = wl_resource_get_client(window->toplevel().resource());
+int Server::clientPidOf(WindowId id) const {
+    const Window* window = findWindow(id);
+    if (!window) return 0;
     pid_t pid = 0;
     uid_t uid = 0;
     gid_t gid = 0;
-    wl_client_get_credentials(client, &pid, &uid, &gid);
-    if (pid <= 0 || isX11Bridge(pid)) {
-        window->toplevel().onUnmapped();
-        return;
-    }
-    kill(pid, SIGKILL);
-    wl_client_destroy(client);
+    wl_client_get_credentials(wl_resource_get_client(window->toplevel().resource()), &pid, &uid, &gid);
+    return int(pid);
+}
+
+void Server::forceCloseWindow(WindowId id) {
+    Window* window = findWindow(id);
+    if (window) window->toplevel().onUnmapped();
 }
 
 void Server::setDensity(double density) {

@@ -42,7 +42,7 @@ bool gHasStylus = false;
 
 struct Callbacks {
     jmethodID mapped, changed, unmapped, request, drag, sized, cursor, lock, trayItem, trayRemoved, clipboard, textInput,
-        inputPanel, dragStart, keyMonitor;
+        inputPanel, dragStart, keyMonitor, clientPid;
 } gCallbacks;
 
 JNIEnv* envForThisThread() {
@@ -337,6 +337,15 @@ void nativeStates(JNIEnv*, jclass, jint window, jboolean isMaximized, jboolean i
 
 void nativeClose(JNIEnv*, jclass, jint window) {
     post([=](Server& server, Presenter&) { server.closeWindow(WindowId(window)); });
+}
+
+// The pid comes back through onWindowClientPid: the compositor thread owns the connection.
+void nativeAskClientPid(JNIEnv*, jclass, jint window) {
+    post([=](Server& server, Presenter&) {
+        JNIEnv* env = envForThisThread();
+        env->CallStaticVoidMethod(gClass, gCallbacks.clientPid, window, jint(server.clientPidOf(WindowId(window))));
+        clearException(env);
+    });
 }
 
 void nativeForceClose(JNIEnv*, jclass, jint window) {
@@ -647,6 +656,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeStates", "(IZZZ)V", reinterpret_cast<void*>(nativeStates)},
     {"nativeClose", "(I)V", reinterpret_cast<void*>(nativeClose)},
     {"nativeForceClose", "(I)V", reinterpret_cast<void*>(nativeForceClose)},
+    {"nativeAskClientPid", "(I)V", reinterpret_cast<void*>(nativeAskClientPid)},
     {"nativeMotion", "(IFFJ)V", reinterpret_cast<void*>(nativeMotion)},
     {"nativeButton", "(IIZJ)V", reinterpret_cast<void*>(nativeButton)},
     {"nativeAxis", "(IIFIIJ)V", reinterpret_cast<void*>(nativeAxis)},
@@ -694,6 +704,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.mapped = env->GetStaticMethodID(gClass, "onWindowMapped", "(I[B[BIIIZ)V");
     gCallbacks.changed = env->GetStaticMethodID(gClass, "onWindowChanged", "(I[B[B)V");
     gCallbacks.unmapped = env->GetStaticMethodID(gClass, "onWindowUnmapped", "(I)V");
+    gCallbacks.clientPid = env->GetStaticMethodID(gClass, "onWindowClientPid", "(II)V");
     gCallbacks.request = env->GetStaticMethodID(gClass, "onWindowRequest", "(II)V");
     gCallbacks.drag = env->GetStaticMethodID(gClass, "onWindowDrag", "(II)V");
     gCallbacks.sized = env->GetStaticMethodID(gClass, "onWindowSized", "(IIIII)V");
