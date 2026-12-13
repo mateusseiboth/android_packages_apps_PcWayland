@@ -21,8 +21,9 @@ Linux screen reader (Orca) can run in a container.
   its own in the launcher's app list and the taskbar's launcher panel, with its name and icon. Click it
   to run it, pin it to the taskbar or drag it to the desktop like any app. Containers are managed in
   Terminal.
-- An app's windows open as normal Android windows. The caption's close button asks the app to close
-  (it may ask to save first); an app that keeps its window gets it back.
+- An app's windows open as normal Android windows. The caption's close button, Alt+F4, the taskbar and Overview
+  ask the app to close (it may ask to save first); the window stays up until the app closes it. An app that does
+  not answer in 8 s gets a "not responding" dialog: Close app ends it, Wait asks again.
 - Apps that draw their own title bar (GTK4, libadwaita: GNOME apps) show only their own: dragging it
   moves the window, its maximize, minimize and close buttons work, and the window edges resize it.
 - Apps started from a Terminal shell open their windows the same way: pc-containerd starts every
@@ -86,8 +87,16 @@ Linux screen reader (Orca) can run in a container.
    full screen windows are left alone.
 4. Title and app id (`set_title`, `set_app_id`) become the task description; the icon is the one the
    app's desktop file names (looked up by app id).
-5. Unmapping or destroying the toplevel finishes the Activity. Closing the Activity sends
-   `xdg_toplevel.close`; if the client still has the window mapped 1.5 s later, the Activity comes back.
+5. Unmapping or destroying the toplevel finishes the Activity. A user close never removes the task first:
+   `WindowActivity` declares `org.lineageos.window.PROPERTY_HANDLES_CLOSE_REQUEST`, so frameworks/base
+   (`AppCloseRequest`, used by Shell's `DesktopTasksController.closeTask` and `ActivityTaskManagerService.removeTask`)
+   broadcasts `org.lineageos.window.action.CLOSE_REQUESTED` with the task id to `CloseRequestReceiver`, and
+   `WindowHub` sends `xdg_toplevel.close` (WM_DELETE_WINDOW for X11 through xwayland-satellite). Window and task stay
+   until the client unmaps; a dialog it opens over the window (a save prompt) counts as its answer. After 8 s of
+   silence `WindowActivity.showNotResponding` offers Close app (`nativeForceClose`: the client's process is killed
+   and its connection dropped; for xwayland-satellite, which serves every X11 window, only that window is dropped)
+   or Wait. When the system itself removes a task (package update, stopped user), the client is asked to close
+   and a window it keeps comes back 1.5 s later.
 6. `set_fullscreen` uses `Activity.requestFullscreenMode`; one that comes before the window is mapped (SDL, Wine and
    xwayland-satellite ask that way) is kept and applied once the Activity is up. `set_minimized` moves the task back
    (`moveTaskToBack`). `set_maximized` moves the freeform task over the display without its bars

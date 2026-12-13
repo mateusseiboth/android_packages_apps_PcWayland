@@ -85,6 +85,10 @@ public:
     void setWindowFocus(WindowId id, bool isFocused);
     void setWindowStates(WindowId id, bool isMaximized, bool isFullscreen, bool isSuspended);
     void closeWindow(WindowId id);
+    // A client that never answers closeWindow: its connection goes and its process is killed, so no
+    // window outlives it. xwayland-satellite serves every X11 window of a container, so for it (or for a
+    // process that cannot be told apart) only this window is dropped.
+    void forceCloseWindow(WindowId id);
     void setDensity(double density);
     // The displays: one wl_output each, with its own scale, size, refresh rate and place. Windows start on the
     // primary one and move when Android's window does.

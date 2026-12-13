@@ -339,6 +339,10 @@ void nativeClose(JNIEnv*, jclass, jint window) {
     post([=](Server& server, Presenter&) { server.closeWindow(WindowId(window)); });
 }
 
+void nativeForceClose(JNIEnv*, jclass, jint window) {
+    post([=](Server& server, Presenter&) { server.forceCloseWindow(WindowId(window)); });
+}
+
 void nativeMotion(JNIEnv*, jclass, jint window, jfloat x, jfloat y, jlong timeMs) {
     post([=](Server& server, Presenter&) { server.seat().pointerMotion(WindowId(window), x, y, uint32_t(timeMs)); });
 }
@@ -642,6 +646,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeFocus", "(IZ)V", reinterpret_cast<void*>(nativeFocus)},
     {"nativeStates", "(IZZZ)V", reinterpret_cast<void*>(nativeStates)},
     {"nativeClose", "(I)V", reinterpret_cast<void*>(nativeClose)},
+    {"nativeForceClose", "(I)V", reinterpret_cast<void*>(nativeForceClose)},
     {"nativeMotion", "(IFFJ)V", reinterpret_cast<void*>(nativeMotion)},
     {"nativeButton", "(IIZJ)V", reinterpret_cast<void*>(nativeButton)},
     {"nativeAxis", "(IIFIIJ)V", reinterpret_cast<void*>(nativeAxis)},

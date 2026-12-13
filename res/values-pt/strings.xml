@@ -39,4 +39,7 @@
     <string name="portal_access_grant">Permitir</string>
     <string name="portal_access_deny">Negar</string>
     <string name="drag_default_label">Item</string>
+    <string name="not_responding_title">%1$s não está respondendo</string>
+    <string name="not_responding_close">Fechar app</string>
+    <string name="not_responding_wait">Aguardar</string>
 </resources>
