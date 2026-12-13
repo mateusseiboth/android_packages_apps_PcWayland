@@ -5,16 +5,25 @@
  * such a window is xwayland-satellite, which must stay). Exit status 0 when an app was ended.
  */
 #define _GNU_SOURCE
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <xcb/xcb.h>
 
-#define GRACE_STEPS 20
-#define STEP_US 100000
+#define GRACE_MS 2000
+
+/* pidfd_open and pidfd_send_signal by number: older C libraries have no wrappers. */
+#ifndef __NR_pidfd_send_signal
+#define __NR_pidfd_send_signal 424
+#endif
+#ifndef __NR_pidfd_open
+#define __NR_pidfd_open 434
+#endif
 
 static xcb_atom_t find_atom(xcb_connection_t *c, const char *name)
 {
@@ -80,13 +89,26 @@ static int is_server(int pid)
 	return !strncmp(comm, "xwayland-satell", 15) || !strncmp(comm, "Xwayland", 8);
 }
 
-static void end_process(int pid)
+/*
+ * SIGTERM, then SIGKILL after the grace, through a pidfd: the process is the one it was opened as even when its pid
+ * is reused meanwhile. The pidfd is opened before the name is read and the process must still be alive after, so
+ * the name is of the process the pidfd refers to. Returns 0 when the app was ended.
+ */
+static int end_process(int pid)
 {
-	kill(pid, SIGTERM);
-	for (int i = 0; i < GRACE_STEPS && !kill(pid, 0); i++)
-		usleep(STEP_US);
-	if (!kill(pid, 0))
-		kill(pid, SIGKILL);
+	int handle = (int)syscall(__NR_pidfd_open, pid, 0);
+	if (handle < 0)
+		return 1;
+	if (is_server(pid) || syscall(__NR_pidfd_send_signal, handle, 0, NULL, 0)) {
+		close(handle);
+		return 1;
+	}
+	syscall(__NR_pidfd_send_signal, handle, SIGTERM, NULL, 0);
+	struct pollfd p = { .fd = handle, .events = POLLIN };
+	if (poll(&p, 1, GRACE_MS) <= 0)
+		syscall(__NR_pidfd_send_signal, handle, SIGKILL, NULL, 0);
+	close(handle);
+	return 0;
 }
 
 struct target {
@@ -127,6 +149,5 @@ int main(int argc, char **argv)
 	xcb_disconnect(c);
 	if (pid <= 1)
 		return 1;
-	end_process(pid);
-	return 0;
+	return end_process(pid);
 }
