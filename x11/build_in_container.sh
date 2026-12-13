@@ -53,6 +53,9 @@ build_tray() {
 		make -C "/src/$program" PROTOCOL_DIR=/protocol OUT="/build/$program"
 		install -D -m 755 "/build/$program/$program" "$OUT/bin/$program"
 	done
+	# Ends the X11 app of a hung window (PcWayland's "Close app"): its pid is _NET_WM_PID.
+	make -C /src/pc-x11-kill OUT=/build/pc-x11-kill
+	install -D -m 755 /build/pc-x11-kill/pc-x11-kill "$OUT/bin/pc-x11-kill"
 }
 
 # Mesa as Fedora ships it: glvnd's libEGL, Mesa's EGL vendor, GBM with its DRI backend, and the Gallium

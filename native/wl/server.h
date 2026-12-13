@@ -85,9 +85,10 @@ public:
     void setWindowFocus(WindowId id, bool isFocused);
     void setWindowStates(WindowId id, bool isMaximized, bool isFullscreen, bool isSuspended);
     void closeWindow(WindowId id);
-    // A client that never answers closeWindow: its connection goes and its process is killed, so no
-    // window outlives it. xwayland-satellite serves every X11 window of a container, so for it (or for a
-    // process that cannot be told apart) only this window is dropped.
+    // The host pid of the client of a window (what pc-containerd's `kill` takes); 0 when unknown.
+    int clientPidOf(WindowId id) const;
+    // A client that never answers closeWindow: the window goes (the scene hears it unmapped) so none outlives it.
+    // Ending the client's process is pc-containerd's work (Kotlin asks it first).
     void forceCloseWindow(WindowId id);
     void setDensity(double density);
     // The displays: one wl_output each, with its own scale, size, refresh rate and place. Windows start on the

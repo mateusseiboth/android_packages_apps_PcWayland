@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The glass of a dialog panel: 70% of the light surface, 65% of the dark one. -->
+    <color name="glass_panel">#B3F8F2FA</color>
+</resources>

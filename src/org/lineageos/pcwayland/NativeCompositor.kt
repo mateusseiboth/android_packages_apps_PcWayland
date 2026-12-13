@@ -22,6 +22,8 @@ object NativeCompositor {
         fun onWindowMapped(window: Int, title: String, appId: String, parent: Int, width: Int, height: Int, isSelfDecorated: Boolean)
         fun onWindowChanged(window: Int, title: String, appId: String)
         fun onWindowUnmapped(window: Int)
+        // The host pid of the window's client, asked with nativeAskClientPid (0 when unknown).
+        fun onWindowClientPid(window: Int, pid: Int)
         fun onWindowRequest(window: Int, request: WindowRequest)
         fun onWindowDrag(window: Int, edges: Int)
         // The size (pixels) the client settled on in a window of frameWidth x frameHeight pixels; the
@@ -100,6 +102,9 @@ object NativeCompositor {
 
     @JvmStatic
     fun onWindowUnmapped(window: Int) = onMain { onWindowUnmapped(window) }
+
+    @JvmStatic
+    fun onWindowClientPid(window: Int, pid: Int) = onMain { onWindowClientPid(window, pid) }
 
     @JvmStatic
     fun onWindowRequest(window: Int, request: Int) {
@@ -209,6 +214,7 @@ object NativeCompositor {
     @JvmStatic external fun nativeStates(window: Int, isMaximized: Boolean, isFullscreen: Boolean, isSuspended: Boolean)
     @JvmStatic external fun nativeClose(window: Int)
     @JvmStatic external fun nativeForceClose(window: Int)
+    @JvmStatic external fun nativeAskClientPid(window: Int)
     @JvmStatic external fun nativeMotion(window: Int, x: Float, y: Float, timeMs: Long)
     @JvmStatic external fun nativeButton(window: Int, button: Int, isPressed: Boolean, timeMs: Long)
     @JvmStatic external fun nativeAxis(window: Int, axis: Int, value: Float, value120: Int, source: Int, timeMs: Long)

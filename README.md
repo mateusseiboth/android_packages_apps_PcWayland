@@ -93,9 +93,11 @@ Linux screen reader (Orca) can run in a container.
    broadcasts `org.lineageos.window.action.CLOSE_REQUESTED` with the task id to `CloseRequestReceiver`, and
    `WindowHub` sends `xdg_toplevel.close` (WM_DELETE_WINDOW for X11 through xwayland-satellite). Window and task stay
    until the client unmaps; a dialog it opens over the window (a save prompt) counts as its answer. After 8 s of
-   silence `WindowActivity.showNotResponding` offers Close app (`nativeForceClose`: the client's process is killed
-   and its connection dropped; for xwayland-satellite, which serves every X11 window, only that window is dropped)
-   or Wait. When the system itself removes a task (package update, stopped user), the client is asked to close
+   silence `WindowActivity.showNotResponding` (a glass dialog, `Theme.PcWayland.GlassDialog`) offers Close app
+   or Wait. Close app asks the compositor for the client's host pid (`nativeAskClientPid`) and sends pc-containerd's
+   `kill`: SIGTERM, SIGKILL after 2 s. When the client is xwayland-satellite (the daemon says `x11`, and never ends
+   it) the X11 app is found by the window's title and class with `pc-x11-kill` (the X11 bundle, reads `_NET_WM_PID`),
+   run in the container with `exec`. Then `nativeForceClose` drops the window. or Wait. When the system itself removes a task (package update, stopped user), the client is asked to close
    and a window it keeps comes back 1.5 s later.
 6. `set_fullscreen` uses `Activity.requestFullscreenMode`; one that comes before the window is mapped (SDL, Wine and
    xwayland-satellite ask that way) is kept and applied once the Activity is up. `set_minimized` moves the task back
