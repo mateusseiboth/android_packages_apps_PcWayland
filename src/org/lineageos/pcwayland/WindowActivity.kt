@@ -2,6 +2,7 @@ package org.lineageos.pcwayland
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AlertDialog
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.OutcomeReceiver
@@ -24,6 +25,7 @@ open class WindowActivity : Activity() {
     // The task really was full screen: leaving it afterwards is Android's doing, not a pending request.
     private var hasEnteredFullscreen = false
     private var isStopped = false
+    private var notResponding: AlertDialog? = null
     private var boundsBeforeMaximize: Bounds? = null
     private val task = TaskBounds(this)
     private val fit = TaskFit(task, { view }, ::canResize)
@@ -99,9 +101,10 @@ open class WindowActivity : Activity() {
     }
 
     override fun onDestroy() {
+        dismissNotResponding()
         fit.stop()
         hub.detach(window, this)
-        if (isFinishing && !isFinishingByClient && window != 0) hub.onClosedByUser(window)
+        if (isFinishing && !isFinishingByClient && window != 0) hub.onRemovedBySystem(window)
         super.onDestroy()
     }
 
@@ -115,6 +118,23 @@ open class WindowActivity : Activity() {
         val icon = AppCatalog(this).bitmapForAppId(record.appId)
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(label, icon))
+    }
+
+    /** The client did not answer a close in time: Close app ends it, Wait asks again later. */
+    fun showNotResponding(onWait: () -> Unit, onClose: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        dismissNotResponding()
+        notResponding = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.not_responding_title, hub.recordOf(window)?.title.orEmpty()))
+            .setPositiveButton(R.string.not_responding_close) { _, _ -> onClose() }
+            .setNegativeButton(R.string.not_responding_wait) { _, _ -> onWait() }
+            .setOnCancelListener { onWait() }
+            .show()
+    }
+
+    fun dismissNotResponding() {
+        notResponding?.dismiss()
+        notResponding = null
     }
 
     fun finishByClient() {

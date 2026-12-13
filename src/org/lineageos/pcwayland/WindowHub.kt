@@ -30,6 +30,8 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         var activity: WindowActivity? = null,
         // A full screen request that came before the Activity existed (a game asks while it maps).
         var pendingFullscreen: WindowRequest? = null,
+        // Set from a user close until the client answers (unmaps, or opens a dialog of its own, like a save prompt).
+        var closeWatch: Runnable? = null,
     )
 
     /** The Activity a window opens in, and the height of the caption Android draws above it. */
@@ -61,8 +63,49 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         if (record.activity === activity) record.activity = null
     }
 
-    /** The close button: the app decides (it may ask to save); a window it keeps comes back. */
-    fun onClosedByUser(window: Int) {
+    /**
+     * A user close (header button, Alt+F4, taskbar, Overview; frameworks/base hands it to CloseRequestReceiver
+     * instead of removing the task): the client is asked to close first, with the window and its task still up.
+     * The task finishes when the client unmaps its toplevel (a save prompt that is cancelled costs nothing).
+     */
+    fun onCloseRequested(taskId: Int) {
+        val window = records.entries.firstOrNull { it.value.activity?.taskId == taskId }?.key ?: return
+        requestClose(window)
+    }
+
+    private fun requestClose(window: Int) {
+        val record = records[window] ?: return
+        NativeCompositor.nativeClose(window)
+        watchClose(window, record)
+    }
+
+    // A client that neither unmaps nor opens a dialog in time is offered the "not responding" choice.
+    private fun watchClose(window: Int, record: Record) {
+        stopWatchingClose(record)
+        val watch = Runnable { onCloseUnanswered(window, record) }
+        record.closeWatch = watch
+        main.postDelayed(watch, UNRESPONSIVE_MS)
+    }
+
+    private fun stopWatchingClose(record: Record) {
+        record.closeWatch?.let(main::removeCallbacks)
+        record.closeWatch = null
+    }
+
+    private fun onCloseUnanswered(window: Int, record: Record) {
+        record.closeWatch = null
+        val activity = record.activity ?: return forceClose(window)
+        activity.showNotResponding(onWait = { watchClose(window, record) }, onClose = { forceClose(window) })
+    }
+
+    // The connection goes (and the process, when it is the app's own): the toplevel unmaps and the task finishes.
+    private fun forceClose(window: Int) = NativeCompositor.nativeForceClose(window)
+
+    /**
+     * The system removed the task (not a user close: a package update, a stopped user, a desktop limit): the app
+     * decides (it may ask to save); a window it keeps comes back.
+     */
+    fun onRemovedBySystem(window: Int) {
         NativeCompositor.nativeClose(window)
         main.postDelayed({
             val record = records[window]
@@ -75,6 +118,13 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     override fun onWindowMapped(window: Int, title: String, appId: String, parent: Int, width: Int, height: Int, isSelfDecorated: Boolean) {
         val record = Record(title, appId, width, height, isSelfDecorated, parent)
         records[window] = record
+        // A dialog of the window being closed (a save prompt) is the client's answer.
+        records[parent]?.let { parentRecord ->
+            if (parentRecord.closeWatch != null) {
+                stopWatchingClose(parentRecord)
+                parentRecord.activity?.dismissNotResponding()
+            }
+        }
         sendContainer(window, appId)
         open(window, record)
     }
@@ -88,7 +138,9 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     }
 
     override fun onWindowUnmapped(window: Int) {
-        records.remove(window)?.activity?.finishByClient()
+        val record = records.remove(window) ?: return
+        stopWatchingClose(record)
+        record.activity?.finishByClient()
     }
 
     override fun onWindowRequest(window: Int, request: WindowRequest) {
@@ -197,6 +249,7 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
 
     companion object {
         private const val REOPEN_DELAY_MS = 1500L
+        private const val UNRESPONSIVE_MS = 8000L
         private val FULLSCREEN_REQUESTS = setOf(WindowRequest.FULLSCREEN, WindowRequest.EXIT_FULLSCREEN)
 
         /** Launcher3 reads it (LinuxApps.TASK_PREFIX): change both together. */

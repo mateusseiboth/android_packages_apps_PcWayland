@@ -208,6 +208,7 @@ object NativeCompositor {
     @JvmStatic external fun nativeFocus(window: Int, isFocused: Boolean)
     @JvmStatic external fun nativeStates(window: Int, isMaximized: Boolean, isFullscreen: Boolean, isSuspended: Boolean)
     @JvmStatic external fun nativeClose(window: Int)
+    @JvmStatic external fun nativeForceClose(window: Int)
     @JvmStatic external fun nativeMotion(window: Int, x: Float, y: Float, timeMs: Long)
     @JvmStatic external fun nativeButton(window: Int, button: Int, isPressed: Boolean, timeMs: Long)
     @JvmStatic external fun nativeAxis(window: Int, axis: Int, value: Float, value120: Int, source: Int, timeMs: Long)
