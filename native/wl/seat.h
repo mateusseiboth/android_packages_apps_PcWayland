@@ -122,6 +122,7 @@ private:
     void updateKeyboardFocus();
     void setKeyboardSurface(Surface* surface);
     void updateConstraint();
+    void unlockWindow();
     bool hasTouch(wl_client* client) const;
     TouchPoint* findTouch(WindowId window, int32_t id);
     void sendTouchDown(const TouchPoint& point, const Hit& hit, uint32_t timeMs);
@@ -143,6 +144,7 @@ private:
     std::vector<CursorRole*> cursors_;
     std::vector<PointerConstraint*> constraints_;
     PointerConstraint* activeConstraint_ = nullptr;
+    WindowId lockedWindow_ = 0;  // the window told about activeConstraint_; pointerWindow_ may be 0 by the unlock
 
     WindowId pointerWindow_ = 0;
     Surface* pointerFocus_ = nullptr;
