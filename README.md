@@ -464,8 +464,11 @@ an accessibility node, so Android says the title once when the window opens and 
 Every container has its own pair of FIFOs in `/run/pc-wayland/audio` (`/data/misc/pc-wayland/<user>/audio` on
 Android, next to `wayland-0`): `<container>.out` and `<container>.in`. pc-containerd makes them (0666, owned by
 this app's uid) before the container's PipeWire starts, whose pipe modules would otherwise find nothing and load
-no sink (its README, "Session"), and removes them with the container. `AudioHub` looks at the folder every
-second and runs one `AudioOut` per `.out` and one `MicIn` per `.in`; a pipe that goes away stops.
+no sink (its README, "Session"), and removes them with the container. `AudioHub` watches the folder with inotify
+(`FileObserver`, only for names created, deleted or moved; its parent too, for the folder pc-containerd makes at
+the first container's start) and runs one `AudioOut` per `.out` and one `MicIn` per `.in`; a pipe that goes away
+stops. Nothing polls, so a PC asleep with the compositor running is not woken to look (#351). The SELinux rules for
+the folder and the pipes are next to the label, in PcTerminal's `containerd/sepolicy`.
 
 - **Playback.** The container's default sink (`android`) writes raw PCM, **S16LE, 48000 Hz, stereo
   interleaved**. `AudioOut` keeps its FIFO open for reading and writing (a writer may come and go without an end
