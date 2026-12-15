@@ -37,6 +37,9 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     private var penTool = StylusMapping.TOOL_PEN
     private val gestures = TouchpadGestures(window)
     private val ime = WaylandIme(this, window)
+    // The client locked the pointer. Set before capture is asked for: Android resets the mouse when capture
+    // starts, and the hover exit of that reset may come before hasPointerCapture() turns true.
+    private var isCaptureWanted = false
 
     /** The client's title bar is moving or resizing the window (TaskDrag). */
     val isDragging: Boolean get() = drag != null
@@ -137,6 +140,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     }
 
     fun setPointerLocked(isLocked: Boolean) {
+        isCaptureWanted = isLocked
         if (isLocked) requestPointerCapture() else releasePointerCapture()
     }
 
@@ -329,9 +333,12 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         lastY = event.y
     }
 
+    // While the pointer is locked the hover exit is the mouse reset of pointer capture, not the pointer
+    // leaving: a wl_pointer.leave would make the client drop its lock.
     private fun onLeave() {
         lastX = Float.NaN
         lastY = Float.NaN
+        if (isCaptureWanted) return
         NativeCompositor.nativeLeave(window)
     }
 

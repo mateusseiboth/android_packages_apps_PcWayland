@@ -189,7 +189,8 @@ Key events send the kernel's scan code (evdev); the xkb keymap is built from And
 nothing) and compiled with the tree's libxkbcommon. Key repeats are the client's (`repeat_info`), with Android's
 delay and rate (Settings > Keyboard: `key_repeat_timeout`, `key_repeat_delay`, `key_repeat_enabled`) as they are
 when the compositor starts; a change reaches the apps at the next login.
-A locked pointer (`zwp_locked_pointer_v1`) becomes Android pointer capture and relative motion.
+A locked pointer (`zwp_locked_pointer_v1`) becomes Android pointer capture and relative motion, and gets no absolute
+motion while locked. The hover exit Android sends when capture starts (the mouse reset) is not a pointer leave.
 A cursor the client names (`wp_cursor_shape_manager_v1` 2, what GTK 4 and Qt 6 use) is Android's own pointer of
 that kind (`WaylandView.SHAPE_TYPES`: `PointerIcon.getSystemIcon`), so a Linux window shows the system pointer and
 follows the style chosen in Settings > System > Mouse (default, white, with tail). A client that draws its own

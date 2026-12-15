@@ -422,7 +422,7 @@ void Seat::addConstraint(PointerConstraint* c) {
 void Seat::removeConstraint(PointerConstraint* c) {
     if (activeConstraint_ == c) {
         activeConstraint_ = nullptr;
-        server_.scene().onPointerLock(pointerWindow_, false);
+        unlockWindow();
     }
     std::erase(constraints_, c);
 }
@@ -514,6 +514,8 @@ void Seat::pointerMotion(WindowId id, double xPx, double yPx, uint32_t timeMs) {
     Hit hit = hitTest(*window, xPx / density, yPx / density);
     setPointerFocus(window, hit);
     if (!pointerFocus_) return;
+    // A locked pointer stays where it was: the client gets only relative motion.
+    if (activeConstraint_ && activeConstraint_->isLock) return;
     pointerX_ = hit.x;
     pointerY_ = hit.y;
     forPointers(pointerFocus_->client(), [&](wl_resource* r) {
@@ -792,13 +794,21 @@ void Seat::updateConstraint() {
         activeConstraint_->isActive = false;
         activeConstraint_->isUsedUp = !activeConstraint_->isPersistent;
         zwp_locked_pointer_v1_send_unlocked(activeConstraint_->resource);
-        server_.scene().onPointerLock(pointerWindow_, false);
+        unlockWindow();
     }
     activeConstraint_ = next;
     if (!next) return;
     next->isActive = true;
     zwp_locked_pointer_v1_send_locked(next->resource);
-    server_.scene().onPointerLock(pointerWindow_, true);
+    lockedWindow_ = pointerWindow_;
+    server_.scene().onPointerLock(lockedWindow_, true);
+}
+
+// The window that took the lock, even when the pointer has already left it (pointerWindow_ is 0 then).
+void Seat::unlockWindow() {
+    if (!lockedWindow_) return;
+    server_.scene().onPointerLock(lockedWindow_, false);
+    lockedWindow_ = 0;
 }
 
 // ---- touch ----
