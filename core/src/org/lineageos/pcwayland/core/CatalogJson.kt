@@ -37,6 +37,7 @@ object CatalogJson {
                 "source" to app.source,
                 "flatpak" to app.flatpak,
                 "user" to app.user,
+                "own_home" to app.isOwnHome,
             ),
         )
     }
@@ -67,6 +68,7 @@ object CatalogJson {
             source = entry["source"] as? String ?: "system",
             flatpak = entry["flatpak"] as? String,
             user = entry["user"] as? String ?: "",
+            isOwnHome = entry["own_home"] == true,
         )
         return AppShortcut(id, label, app)
     }

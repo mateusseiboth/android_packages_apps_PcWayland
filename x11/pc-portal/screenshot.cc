@@ -22,7 +22,8 @@ int onScreenshot(sd_bus_message* m, void* userdata, sd_bus_error*) {
     int r = sd_bus_message_read(m, "oss", &handle, &appId, &parent);
     if (r >= 0) r = readOptions(m, {});
     if (r < 0) return r;
-    const char* home = std::getenv("HOME");
+    const char* home = std::getenv("PC_STORAGE");
+    if (!home || !*home) home = std::getenv("HOME");
     uint64_t id = portal.nextId();
     JsonObject line;
     line.text("type", "portal.screenshot").number("id", int64_t(id)).text("home", home ? home : "");

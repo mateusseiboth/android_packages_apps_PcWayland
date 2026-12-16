@@ -23,8 +23,11 @@ sealed interface DaemonResult<out T> {
     data class Failed(val code: String) : DaemonResult<Nothing>
 }
 
-/** A container, as `list` shows it; [user] is the person's account inside (home /home/<user>). */
-data class LinuxContainer(val name: String, val isRunning: Boolean, val user: String = "")
+/**
+ * A container, as `list` shows it; [user] is the person's account inside (home /home/<user>). With [isOwnHome] the
+ * home is the container's own and Android's storage is at /mnt/android instead (PcTerminal, "Own home").
+ */
+data class LinuxContainer(val name: String, val isRunning: Boolean, val user: String = "", val isOwnHome: Boolean = false)
 
 /** A [Desktop Action] of an app: a jump list entry. [execArgs] keeps the field codes (DesktopExec.expand). */
 data class LinuxAppAction(val id: String, val name: String, val argv: List<String>, val execArgs: List<String>)
@@ -55,7 +58,11 @@ data class LinuxApp(
     val source: String = "system",
     val flatpak: String? = null,
     val user: String = "",
-)
+    val isOwnHome: Boolean = false,
+) {
+    /** Installed with Flatpak (its desktop file comes from Flatpak's exports), not as a package of the distro. */
+    val isFlatpak: Boolean get() = source.startsWith("flatpak") || flatpak != null
+}
 
 data class IconFile<F>(val fd: F, val format: String)
 
@@ -135,7 +142,7 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
 
     private fun Map<*, *>.toContainer(): LinuxContainer? {
         val name = this["name"] as? String ?: return null
-        return LinuxContainer(name, this["state"] == "running", this["user"] as? String ?: "")
+        return LinuxContainer(name, this["state"] == "running", this["user"] as? String ?: "", this["own_home"] == true)
     }
 
     private fun Map<*, *>.toApp(container: String): LinuxApp? {

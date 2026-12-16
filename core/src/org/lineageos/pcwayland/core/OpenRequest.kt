@@ -21,7 +21,10 @@ object OpenRequest {
     const val FIFO_NAME = "open"
     const val MAX_LINE_BYTES = 4096
 
-    /** The person's files are their container home: /home/<user> is Android's storage (PcTerminal, Sharing). */
+    /**
+     * The person's files are their container home: /home/<user> is Android's storage (PcTerminal, Sharing), or
+     * /mnt/android when the container has its own home. The caller sends PC_STORAGE as its "home".
+     */
     private const val HOMES = "/home/"
     private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
 
@@ -55,7 +58,7 @@ object OpenRequest {
 
     // Only inside the shared home: everything else of the container is not on Android's side.
     private fun homeFileOf(home: String, path: String): OpenTarget? {
-        if (!home.startsWith(HOMES) || !path.startsWith("/")) return null
+        if (!(home.startsWith(HOMES) || home == OpenWith.ANDROID_STORAGE) || !path.startsWith("/")) return null
         val homeParts = normalizedParts(home) ?: return null
         val pathParts = normalizedParts(path) ?: return null
         if (homeParts.size < 2 || pathParts.take(homeParts.size) != homeParts) return null

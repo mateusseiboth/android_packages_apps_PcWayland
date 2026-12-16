@@ -48,9 +48,14 @@ class AppCatalog(private val context: Context) {
     /** The Linux app a window of [appId] is, for the launcher: its entry's id, else the app_id itself. */
     fun linuxAppOf(appId: String): String? = AppShortcut.ofAppId(shortcuts(), appId)?.id ?: appId.ifEmpty { null }
 
-    /** The home of the container user of the app a window of [appId] is: "/home/<user>". */
-    fun homeOfAppId(appId: String): String =
-        OpenWith.homeOf(AppShortcut.ofAppId(entries(), appId)?.app?.user.orEmpty().ifEmpty { DEFAULT_USER })
+    /**
+     * Where Android's storage is in the container of the app a window of [appId] is: the container user's home,
+     * "/home/<user>", or /mnt/android when the container has its own home.
+     */
+    fun homeOfAppId(appId: String): String {
+        val app = AppShortcut.ofAppId(entries(), appId)?.app
+        return OpenWith.storageOf(app?.user.orEmpty().ifEmpty { DEFAULT_USER }, app?.isOwnHome == true)
+    }
 
     /** The container the app a window of [appId] runs in; null for an app the catalog does not know. */
     fun containerOfAppId(appId: String): String? = AppShortcut.ofAppId(entries(), appId)?.app?.container

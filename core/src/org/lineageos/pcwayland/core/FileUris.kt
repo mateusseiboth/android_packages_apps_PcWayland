@@ -18,12 +18,16 @@ object FileUris {
     fun uriListOf(paths: List<String>): String = paths.joinToString("") { SCHEME + encode(it) + "\r\n" }
 
     /**
-     * Where [path] is in the storage ("Download/a.txt" for "/home/ana/Download/a.txt"); null when it is not in a
-     * home or climbs out of it.
+     * Where [path] is in the storage ("Download/a.txt" for "/home/ana/Download/a.txt", or for
+     * "/mnt/android/Download/a.txt" in a container with its own home); null when it is not in the storage or
+     * climbs out of it.
      */
     fun storagePathOf(path: String): String? {
-        if (!path.startsWith(HOME_ROOT)) return null
-        val inside = path.removePrefix(HOME_ROOT).split('/').drop(1).filter { it.isNotEmpty() && it != "." }
+        val inside = when {
+            path.startsWith(OpenWith.ANDROID_STORAGE + "/") -> path.removePrefix(OpenWith.ANDROID_STORAGE).split('/')
+            path.startsWith(HOME_ROOT) -> path.removePrefix(HOME_ROOT).split('/').drop(1)
+            else -> return null
+        }.filter { it.isNotEmpty() && it != "." }
         return inside.takeIf { it.isNotEmpty() && ".." !in it }?.joinToString("/")
     }
 

@@ -6,9 +6,10 @@ data class AppShortcut(val id: String, val label: String, val app: LinuxApp) {
         fun idOf(app: LinuxApp) = "${app.container}/${app.id}"
 
         /**
-         * The entry a window is of, by its Wayland app_id (WM_CLASS for X11 apps), in any case: the entry's
-         * StartupWMClass, else the desktop file id, else its last dotted part. Launcher entries win over
-         * NoDisplay ones at each step.
+         * The entry a window is of, by its Wayland app_id (WM_CLASS for X11 apps), in any case: the desktop file
+         * id, else the entry's StartupWMClass, else the id's last dotted part. Launcher entries win over NoDisplay
+         * ones at each step. The id comes first: a distro package and its Flatpak (Chromium) share a
+         * StartupWMClass, and only the id tells their windows, and so their icons, apart.
          */
         fun ofAppId(shortcuts: List<AppShortcut>, appId: String): AppShortcut? {
             if (appId.isEmpty()) return null
@@ -17,8 +18,8 @@ data class AppShortcut(val id: String, val label: String, val app: LinuxApp) {
         }
 
         private val WINDOW_MATCHES: List<(LinuxApp, String) -> Boolean> = listOf(
-            { app, appId -> app.startupWmClass?.equals(appId, ignoreCase = true) == true },
             { app, appId -> app.id.equals(appId, ignoreCase = true) },
+            { app, appId -> app.startupWmClass?.equals(appId, ignoreCase = true) == true },
             { app, appId -> app.id.endsWith(".$appId", ignoreCase = true) },
         )
 
@@ -49,14 +50,24 @@ data class ShortcutPlan(val publish: List<AppShortcut>, val remove: Set<String>,
     companion object {
         fun of(apps: List<LinuxApp>, published: Set<String>): ShortcutPlan {
             val runnable = apps.filter { it.argv.isNotEmpty() }
-            val repeatedNames = runnable.filter { !it.isHidden }.groupBy { it.name }.filterValues { it.size > 1 }.keys
+            val repeated = runnable.filter { !it.isHidden }.groupBy { it.name }.filterValues { it.size > 1 }
             val entries = runnable
-                .map { AppShortcut(AppShortcut.idOf(it), labelOf(it, it.name in repeatedNames), it) }
+                .map { AppShortcut(AppShortcut.idOf(it), labelOf(it, repeated[it.name].orEmpty()), it) }
                 .sortedBy { it.label.lowercase() }
             val shortcuts = entries.filter { !it.app.isHidden }
             return ShortcutPlan(shortcuts, published - shortcuts.map { it.id }.toSet(), entries)
         }
 
-        private fun labelOf(app: LinuxApp, isRepeated: Boolean) = if (isRepeated) "${app.name} (${app.container})" else app.name
+        /**
+         * The name, then what tells the entries of that name apart: "(Flatpak)" on the Flatpak one when the same
+         * container also has it as a distro package (Chromium from Debian and from Flathub), the container when
+         * the name comes from more than one container.
+         */
+        private fun labelOf(app: LinuxApp, sameName: List<LinuxApp>): String {
+            val isFlatpakTwin = app.isFlatpak && sameName.any { it.container == app.container && !it.isFlatpak }
+            val flatpakMark = if (isFlatpakTwin) " (Flatpak)" else ""
+            val containerMark = if (sameName.map { it.container }.distinct().size > 1) " (${app.container})" else ""
+            return app.name + flatpakMark + containerMark
+        }
     }
 }

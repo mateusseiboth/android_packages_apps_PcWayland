@@ -271,6 +271,14 @@ icon, a pinned Linux app lights up only for its own windows, and Close and Manag
 app's windows only. The list comes from pc-containerd (`list`, then `apps` and
 `icon` for each container) and is published only when it changed.
 
+The same name twice in one container (Chromium from Debian and Chromium from Flathub) shows both: the Flatpak
+entry gets "(Flatpak)" after its name (`ShortcutPlan.labelOf`), the container's name is added only when the name comes
+from more than one container ("Chromium (Flatpak) (arch)"). Each entry has its own id and its own icon file
+(`<container>/<desktop id>`). A window finds its entry by the Wayland app_id: the desktop file id first, then
+`StartupWMClass`, then the id's last part, so a distro package and its Flatpak, which often share a
+`StartupWMClass`, keep their own window icon. pc-containerd looks for an icon first in the folders the entry itself
+comes from (Flatpak's exports for a Flatpak entry, the others for the rest) and only then in all of them.
+
 pc-containerd has no change signal, so the service looks again on its own thread
 (`core/AppWatch.kt`): `list` every 5 s while a container runs and every 30 s otherwise; `apps` only for
 the running containers, for a container seen for the first time and once more right after a container
@@ -502,7 +510,8 @@ settings").
 The X11 bundle's `xdg-open` (`x11/xdg-open`, a shell script at `/run/pc-x11/bin/xdg-open`; pc-containerd
 also sets `BROWSER` to it, so the distro's xdg-utils and Python's `webbrowser` fall back to it) writes one
 line per request into the FIFO `/run/pc-wayland/open` (`/data/misc/pc-wayland/<user>/open`, made like
-`audio-out`): the caller's `$HOME`, a tab, then a URL or an absolute path with links resolved, at most
+`audio-out`): the caller's `$PC_STORAGE` (where Android's files are: `$HOME`, or `/mnt/android` in a container with its own
+home, see PcTerminal's README, "Own home"; the portal's `home` is the same), a tab, then a URL or an absolute path with links resolved, at most
 4000 bytes (one atomic pipe write). `OpenRequests` reads it on its own thread; `core/OpenRequest.kt`
 parses each line:
 

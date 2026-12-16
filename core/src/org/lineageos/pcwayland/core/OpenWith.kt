@@ -47,6 +47,15 @@ object OpenWith {
     /** The home of a container's user, "/home/<user>". */
     fun homeOf(user: String) = "/home/$user"
 
+    /** Where Android's storage is in a container with its own home (pc-containerd's ANDROID_STORAGE_TARGET). */
+    const val ANDROID_STORAGE = "/mnt/android"
+
+    /**
+     * Where Android's storage is in a container: the home of [user], or [ANDROID_STORAGE] when the container has
+     * [isOwnHome] (its home is then the container's own folder, not Android's files).
+     */
+    fun storageOf(user: String, isOwnHome: Boolean) = if (isOwnHome) ANDROID_STORAGE else homeOf(user)
+
     /** A file name safe to create: no folders, no hidden or empty names. */
     fun safeNameOf(name: String): String =
         name.substringAfterLast('/').replace(Regex("[\u0000-\u001F]"), "").trimStart('.').ifEmpty { "file" }.take(200)

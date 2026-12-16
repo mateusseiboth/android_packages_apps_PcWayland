@@ -70,7 +70,9 @@ int writeUris(sd_bus_message* reply, const Fields& answer) {
 }
 
 std::string home() {
-    const char* value = std::getenv("HOME");
+    // Where Android's files are: PC_STORAGE (pc-containerd), the home when it is not set.
+    const char* value = std::getenv("PC_STORAGE");
+    if (!value || !*value) value = std::getenv("HOME");
     return value ? value : "";
 }
 

@@ -59,7 +59,7 @@ sealed interface PortalRequest {
     companion object {
         private const val MAX_TYPES = 32
         private const val MAX_TEXT_CHARS = 1000
-        private val HOME = Regex("/home/[a-z_][a-z0-9_.-]{0,31}")
+        private val HOME = Regex("/home/[a-z_][a-z0-9_.-]{0,31}|" + Regex.escape(OpenWith.ANDROID_STORAGE))
         private val MIME = Regex("[a-z0-9.+*-]+/[a-z0-9.+*-]+")
         private val ANY_FILE = listOf("*/*")
 

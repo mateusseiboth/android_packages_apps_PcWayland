@@ -46,7 +46,9 @@ class ShortcutSync(private val context: Context) {
             .mapNotNull { name -> (client.apps(name, locale) as? DaemonResult.Ok)?.value?.let { name to it } }
             .toMap()
         val users = containers.associate { it.name to it.user }
-        val apps = watch.update(containers, read)?.map { it.copy(user = users[it.container].orEmpty()) } ?: return containers
+        val ownHomes = containers.filter { it.isOwnHome }.map { it.name }.toSet()
+        val apps = watch.update(containers, read)
+            ?.map { it.copy(user = users[it.container].orEmpty(), isOwnHome = it.container in ownHomes) } ?: return containers
         val hasNewIcons = fetchIcons(client, apps)
         val plan = ShortcutPlan.of(apps, shortcuts.dynamicShortcuts.map { it.id }.toSet())
         val hasChanged = catalog.entries() != plan.entries
