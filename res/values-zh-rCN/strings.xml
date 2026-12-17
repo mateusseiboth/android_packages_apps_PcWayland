@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Linux 应用</string>
+    <string name="apps_refresh">刷新</string>
+    <string name="apps_empty">尚无 Linux 应用。请在“终端”中创建容器并安装应用。</string>
+    <string name="launch_failed">无法打开 %1$s，请在“终端”中检查其容器。</string>
+    <string name="daemon_unreachable">Linux 容器服务无响应，请重启设备后重试。</string>
+    <string name="windows_unavailable">Linux 窗口服务当前不可用，请重启设备后重试。</string>
+    <string name="open_link_failed">没有可打开此链接的应用，请先安装浏览器后重试。</string>
+    <string name="open_file_missing">在你的文件中找不到此文件，请将其保存到主文件夹后重试。</string>
+    <string name="open_file_failed">没有可打开此文件的应用，请安装支持该文件类型的应用后重试。</string>
+    <string name="notification_group">%1$s (Linux)</string>
+    <string name="open_with_label">Linux 应用</string>
+    <string name="open_with_title">打开方式</string>
+    <string name="open_with_none">没有可打开此类文件的 Linux 应用，请在其容器中安装后重试。</string>
+    <string name="open_with_denied">无法使用 Linux 应用打开此文件，请将其保存到你的文件中再从那里打开。</string>
+    <string name="open_with_unreadable">无法读取该文件，请将其保存到你的文件中后重试。</string>
+    <string name="app_info_open">打开</string>
+    <string name="app_info_uninstall">卸载</string>
+    <string name="app_info_container">容器</string>
+    <string name="app_info_package">软件包</string>
+    <string name="app_info_version">版本</string>
+    <string name="app_info_entry">启动器条目</string>
+    <string name="app_info_command">命令</string>
+    <string name="app_info_loading">正在查询…</string>
+    <string name="app_info_no_package">无</string>
+    <string name="uninstall_title">要卸载 %1$s 吗？</string>
+    <string name="uninstall_message">这将从容器 %2$s 中移除软件包 %1$s。</string>
+    <string name="uninstall_confirm">卸载</string>
+    <string name="uninstall_cancel">取消</string>
+    <string name="uninstall_no_package">%1$s 不是通过软件包安装的，请在“终端”中手动移除。</string>
+    <string name="uninstall_channel">卸载 Linux 应用</string>
+    <string name="uninstall_running">正在卸载 %1$s</string>
+    <string name="uninstall_done">已卸载 %1$s</string>
+    <string name="uninstall_failed">无法卸载 %1$s，请在“终端”中重试。</string>
+    <string name="portal_choose_storage">请在此设备存储空间中选择一个位置。</string>
+    <string name="portal_print_failed">无法打印此文档。</string>
+    <string name="portal_print_job">Linux 文档</string>
+    <string name="portal_access_grant">允许</string>
+    <string name="portal_access_deny">拒绝</string>
+    <string name="drag_default_label">项目</string>
+    <string name="not_responding_title">%1$s 无响应</string>
+    <string name="not_responding_close">关闭应用</string>
+    <string name="not_responding_wait">等待</string>
+</resources>
