@@ -534,10 +534,14 @@
             </intent-filter>
         </receiver>
 
-        <!-- A user close of a Linux window (frameworks/base AppCloseRequest): the client is asked first. -->
+        <!-- A user close of a Linux window (frameworks/base AppCloseRequest): the client is asked first.
+             Exported behind MANAGE_ACTIVITY_TASKS: the caption button and Alt+F4 send it from SystemUI
+             (Shell's DesktopTasksController), whose uid is not system, and a non-exported receiver drops
+             that broadcast without a word. ActivityTaskManagerService (system uid) passes either way. -->
         <receiver
             android:name=".CloseRequestReceiver"
-            android:exported="false">
+            android:exported="true"
+            android:permission="android.permission.MANAGE_ACTIVITY_TASKS">
             <intent-filter>
                 <action android:name="org.lineageos.window.action.CLOSE_REQUESTED" />
             </intent-filter>

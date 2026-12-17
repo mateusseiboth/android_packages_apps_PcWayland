@@ -90,7 +90,8 @@ Linux screen reader (Orca) can run in a container.
 5. Unmapping or destroying the toplevel finishes the Activity. A user close never removes the task first:
    `WindowActivity` declares `org.lineageos.window.PROPERTY_HANDLES_CLOSE_REQUEST`, so frameworks/base
    (`AppCloseRequest`, used by Shell's `DesktopTasksController.closeTask` and `ActivityTaskManagerService.removeTask`)
-   broadcasts `org.lineageos.window.action.CLOSE_REQUESTED` with the task id to `CloseRequestReceiver`, and
+   broadcasts `org.lineageos.window.action.CLOSE_REQUESTED` with the task id to `CloseRequestReceiver` (exported,
+   guarded by `MANAGE_ACTIVITY_TASKS`: Shell sends it from SystemUI, which is not the system uid), and
    `WindowHub` sends `xdg_toplevel.close` (WM_DELETE_WINDOW for X11 through xwayland-satellite). Window and task stay
    until the client unmaps; a dialog it opens over the window (a save prompt) counts as its answer. After 8 s of
    silence `WindowActivity.showNotResponding` (a glass dialog, `Theme.PcWayland.GlassDialog`) offers Close app
