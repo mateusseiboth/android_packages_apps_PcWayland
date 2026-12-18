@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "core/cursor.h"
 #include "wl/server.h"
 
 namespace pcwl {
@@ -220,6 +221,24 @@ Size Surface::size() const {
     if (!hasAttachedBuffer()) return {};
     SizeResult result = surfaceSizeOf(content());
     return {result.width, result.height};
+}
+
+std::optional<CursorImage> Surface::readImage(int32_t hotspotX, int32_t hotspotY) const {
+    Buffer* attached = hasContent() ? buffer() : nullptr;
+    Size logical = size();
+    if (!attached || logical.width <= 0 || logical.height <= 0) return std::nullopt;
+    CursorImage image;
+    image.width = attached->width();
+    image.height = attached->height();
+    image.surfaceWidth = logical.width;
+    image.surfaceHeight = logical.height;
+    image.hotspotX = hotspotX;
+    image.hotspotY = hotspotY;
+    attached->readShm([&](const uint8_t* data, int32_t stride) {
+        image.pixels = cursorPixelsOf(data, stride, image.width, image.height, attached->drmFormat());
+    });
+    if (image.pixels.empty()) return std::nullopt;
+    return image;
 }
 
 SurfaceContent Surface::content() const {

@@ -29,7 +29,7 @@ class AppsActivity : Activity() {
         empty = findViewById(R.id.empty)
         list.emptyView = empty
         list.adapter = Adapter()
-        list.setOnItemClickListener { _, _, position, _ -> LaunchActivity.launch(applicationContext, shortcuts[position].id) }
+        list.setOnItemClickListener { _, _, position, _ -> LaunchActivity.launch(applicationContext, shortcuts[position].id, displayId = display.displayId) }
     }
 
     override fun onResume() {

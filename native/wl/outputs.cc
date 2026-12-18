@@ -218,6 +218,12 @@ const DisplayInfo& Outputs::displayOf(DisplayId id) const {
     return found != displays_.end() ? found->second.info : displays_.at(kPrimaryDisplay).info;
 }
 
+std::optional<DisplayId> Outputs::findDisplayOfOutput(wl_resource* output) const {
+    auto found = resourceDisplay_.find(output);
+    if (found == resourceDisplay_.end()) return std::nullopt;
+    return found->second;
+}
+
 const DisplayInfo& Outputs::displayOfResource(wl_resource* output) const {
     auto found = resourceDisplay_.find(output);
     return displayOf(found != resourceDisplay_.end() ? found->second : kPrimaryDisplay);

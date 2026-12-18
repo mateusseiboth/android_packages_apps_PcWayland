@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.res.Configuration
+import android.graphics.Point
+import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.OutcomeReceiver
 import android.view.KeyEvent
@@ -48,7 +50,7 @@ open class WindowActivity : Activity() {
         isStopped = false
         sendDisplay()
         // Posted: requestFullscreenMode needs the Activity resumed, which is after onStart.
-        view?.post { hub.takePendingFullscreen(window)?.let(::onClientRequest) }
+        view?.post { onPendingRequest() }
         sendStates()
     }
 
@@ -153,6 +155,20 @@ open class WindowActivity : Activity() {
             WindowRequest.ACTIVATE to ::moveTaskToFront,
         )
         handlers.getValue(request)()
+    }
+
+    // What the client asked while its Activity was not up yet: the display set_fullscreen named, then the request.
+    private fun onPendingRequest() {
+        val display = hub.takePendingDisplay(window)
+        hub.takePendingFullscreen(window)?.let { request -> moveToDisplay(display) { onClientRequest(request) } }
+    }
+
+    /** Moves the task to [displayId] (centered, two thirds of it); [then] runs once it is there, at once when it already is. */
+    fun moveToDisplay(displayId: Int?, then: () -> Unit) {
+        if (displayId == null || displayId == task.displayId()) return then()
+        val target = getSystemService(DisplayManager::class.java).getDisplay(displayId) ?: return then()
+        val size = Point().also { target.getRealSize(it) }
+        task.moveTo(WindowPlacement.launchBounds(0, 0, 1.0, size.x, size.y, 0), displayId, then)
     }
 
     /** The client settled on [width] x [height] pixels in a window of [frameWidth] x [frameHeight]. */

@@ -29,7 +29,7 @@ class LinuxAppInfoActivity : Activity() {
         details = findViewById(R.id.details)
         showDetails(null, isLoading = LinuxPackages.canUninstall(entry.app))
         findViewById<Button>(R.id.open).setOnClickListener {
-            LaunchActivity.launch(applicationContext, entry.id)
+            LaunchActivity.launch(applicationContext, entry.id, displayId = display.displayId)
             finish()
         }
         findViewById<Button>(R.id.uninstall).apply {

@@ -8,6 +8,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "wl/resource_list.h"
@@ -37,6 +38,8 @@ public:
     void removeDisplay(DisplayId id);
     // The display (the primary one when [id] is unknown).
     const DisplayInfo& displayOf(DisplayId id) const;
+    // The display a bound wl_output shows (xdg_toplevel.set_fullscreen names one); none for a resource that is not one.
+    std::optional<DisplayId> findDisplayOfOutput(wl_resource* output) const;
     void sendPresented(ResourceList& feedbacks, DisplayId display, uint64_t presentNs, uint32_t refreshNs,
                        uint64_t sequence, uint32_t flags);
     void sendDiscarded(ResourceList& feedbacks);

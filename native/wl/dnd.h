@@ -31,7 +31,9 @@ public:
     Dnd& operator=(const Dnd&) = delete;
 
     // wl_data_device.start_drag.
-    void startDrag(wl_client* client, wl_resource* source, wl_resource* origin, wl_resource* icon, uint32_t serial);
+    // [device] is the wl_data_device that sent it (the icon's role error goes there).
+    void startDrag(wl_client* client, wl_resource* device, wl_resource* source, wl_resource* origin, wl_resource* icon,
+                   uint32_t serial);
 
     // From Android. [mimes] are the types offered to the Linux apps for an Android app's drag (empty during a
     // Linux app's own drag); positions are window pixels.
@@ -50,6 +52,10 @@ public:
 
     struct Offer;
     struct SourceRead;
+    class IconRole;
+    // The drag's icon surface was committed, or went away.
+    void onIconCommitted();
+    void onIconGone(IconRole& icon);
     // The handlers of the offers' requests.
     void onOfferAccept(Offer& offer, const char* mime);
     void onOfferReceive(Offer& offer, const char* mime, int fd);
@@ -65,6 +71,9 @@ private:
     };
 
     void readFromSource(const char* mime, bool isFiles);
+    void setIcon(wl_resource* device, wl_resource* icon);
+    bool isWaitingForIcon() const;
+    void onIconWaitOver();
     void sendStartIfRead();
     void overWindow(uint32_t window, double xPx, double yPx);
     void setTarget(Surface* surface, double x, double y);
@@ -86,6 +95,10 @@ private:
     std::optional<std::vector<uint8_t>> startText_;
     std::optional<std::vector<uint8_t>> startUriList_;
     std::vector<std::string> androidMimes_;  // what an Android app's drag is offered as
+    std::vector<IconRole*> icons_;    // every surface that took the icon role
+    IconRole* icon_ = nullptr;        // the icon of the Linux app's drag going on
+    wl_event_source* iconTimer_ = nullptr;
+    bool isIconWaitOver_ = false;     // the icon did not get content in time: the drag starts with the tag
 
     Surface* target_ = nullptr;
     std::vector<Offer*> offers_;      // one per wl_data_device of the target's client

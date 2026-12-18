@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceControl
 import org.lineageos.pcwayland.core.CursorRect
+import org.lineageos.pcwayland.core.DragIcon
 import org.lineageos.pcwayland.core.ImeEdit
 import org.lineageos.pcwayland.core.TextFieldReport
 import org.lineageos.pcwayland.core.TrayIcon
@@ -25,6 +26,8 @@ object NativeCompositor {
         // The host pid of the window's client, asked with nativeAskClientPid (0 when unknown).
         fun onWindowClientPid(window: Int, pid: Int)
         fun onWindowRequest(window: Int, request: WindowRequest)
+        // xdg_toplevel.set_fullscreen named the output of Android display [displayId]: the window goes there.
+        fun onWindowDisplayRequest(window: Int, displayId: Int) {}
         fun onWindowDrag(window: Int, edges: Int)
         // The size (pixels) the client settled on in a window of frameWidth x frameHeight pixels; the
         // same size when it fills the window.
@@ -40,7 +43,8 @@ object NativeCompositor {
 
         // A Linux app started a drag in the window: [types] it offers (Wayland MIME types), and the text and
         // the file list (text/uri-list) it gave, which an Android app that takes the drop receives.
-        fun onDragStart(window: Int, types: List<String>, text: ByteArray?, uriList: ByteArray?) {}
+        // [icon] is the surface the app drew for the drag, when it gave one.
+        fun onDragStart(window: Int, types: List<String>, text: ByteArray?, uriList: ByteArray?, icon: DragIcon?) {}
 
         // A key the container's screen reader grabbed (org.freedesktop.a11y.KeyboardMonitor): the focused app did
         // not get it. [state] is X11's modifier bits, [keycode] the evdev code plus 8.
@@ -113,6 +117,9 @@ object NativeCompositor {
     }
 
     @JvmStatic
+    fun onWindowDisplayRequest(window: Int, displayId: Int) = onMain { onWindowDisplayRequest(window, displayId) }
+
+    @JvmStatic
     fun onWindowDrag(window: Int, edges: Int) = onMain { onWindowDrag(window, edges) }
 
     @JvmStatic
@@ -146,8 +153,13 @@ object NativeCompositor {
 
     /** The types come as one string, one per line. */
     @JvmStatic
-    fun onDragStart(window: Int, types: ByteArray, text: ByteArray?, uriList: ByteArray?) =
-        onMain { onDragStart(window, types.decodeToString().lines().filter { it.isNotEmpty() }, text, uriList) }
+    fun onDragStart(
+        window: Int, types: ByteArray, text: ByteArray?, uriList: ByteArray?, pixels: IntArray?, width: Int, height: Int,
+        surfaceWidth: Int, surfaceHeight: Int, hotX: Int, hotY: Int, density: Float,
+    ) {
+        val icon = pixels?.let { DragIcon(it, width, height, surfaceWidth, surfaceHeight, hotX, hotY, density) }
+        onMain { onDragStart(window, types.decodeToString().lines().filter { it.isNotEmpty() }, text, uriList, icon) }
+    }
 
     /**
      * An Android drag over [window] at ([x], [y]) pixels. [types] are what the drag offers the Linux apps

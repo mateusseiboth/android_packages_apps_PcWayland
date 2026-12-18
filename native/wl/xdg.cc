@@ -468,19 +468,31 @@ struct ToplevelRequests {
 
     static void setMaximized(wl_client*, wl_resource* r) { request(r, WindowRequest::Maximize); }
     static void unsetMaximized(wl_client*, wl_resource* r) { request(r, WindowRequest::ExitMaximize); }
-    static void setFullscreen(wl_client*, wl_resource* r, wl_resource*) {
-        remember(r, true);
+    static void setFullscreen(wl_client*, wl_resource* r, wl_resource* output) {
+        remember(r, true, output);
+        requestDisplay(r);
         request(r, WindowRequest::Fullscreen);
     }
     static void unsetFullscreen(wl_client*, wl_resource* r) {
-        remember(r, false);
+        remember(r, false, nullptr);
         request(r, WindowRequest::ExitFullscreen);
     }
 
     // Kept for a window the scene does not know yet: onMapped replays it.
-    static void remember(wl_resource* r, bool wantsFullscreen) {
+    static void remember(wl_resource* r, bool wantsFullscreen, wl_resource* output) {
         XdgToplevel* t = self(r);
-        if (t && t->window_) t->window_->wantsFullscreen = wantsFullscreen;
+        if (!t || !t->window_) return;
+        t->window_->wantsFullscreen = wantsFullscreen;
+        t->window_->fullscreenDisplay =
+            output ? t->xdg_->server().outputs().findDisplayOfOutput(output) : std::nullopt;
+    }
+
+    // The output set_fullscreen named, when it is not the display the window is on: the window goes there first.
+    static void requestDisplay(wl_resource* r) {
+        XdgToplevel* t = self(r);
+        if (!t || !t->window_ || !t->window_->hasAnnounced) return;
+        const std::optional<DisplayId>& display = t->window_->fullscreenDisplay;
+        if (display) t->xdg_->server().scene().onWindowDisplayRequest(t->window_->id(), *display);
     }
     static void setMinimized(wl_client*, wl_resource* r) { request(r, WindowRequest::Minimize); }
 };
@@ -599,7 +611,9 @@ void XdgToplevel::onMapped() {
     window_->isSelfDecorated = isSelfDecorated();
     window_->hasAnnounced = true;
     xdg_->server().scene().onWindowMapped(window_->id(), window_->info());
-    if (window_->wantsFullscreen) xdg_->server().scene().onWindowRequest(window_->id(), WindowRequest::Fullscreen);
+    if (!window_->wantsFullscreen) return;
+    if (window_->fullscreenDisplay) xdg_->server().scene().onWindowDisplayRequest(window_->id(), *window_->fullscreenDisplay);
+    xdg_->server().scene().onWindowRequest(window_->id(), WindowRequest::Fullscreen);
 }
 
 void XdgToplevel::onUnmapped() {

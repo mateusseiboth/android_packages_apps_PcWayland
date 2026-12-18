@@ -89,6 +89,9 @@ public:
     bool hasAttachedBuffer() const { return bool(current_.buffer); }
     Size size() const;
     SurfaceContent content() const;
+    // The attached buffer as an image (a cursor, a drag icon) with the hotspot given; none when it has no shm
+    // content to read or no size.
+    std::optional<CursorImage> readImage(int32_t hotspotX, int32_t hotspotY) const;
     const Region& opaqueRegion() const { return current_.opaque; }
     bool acceptsInput(double x, double y) const;
     int32_t bufferScale() const { return current_.scale; }

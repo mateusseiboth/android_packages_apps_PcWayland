@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <cstring>
 
-#include "core/cursor.h"
 #include "cursor-shape-v1-server-protocol.h"
 #include "pointer-constraints-unstable-v1-server-protocol.h"
 #include "relative-pointer-unstable-v1-server-protocol.h"
@@ -43,23 +42,7 @@ public:
         hotspotX_ = x;
         hotspotY_ = y;
     }
-    std::optional<CursorImage> image() const {
-        Buffer* buffer = surface_->hasContent() ? surface_->buffer() : nullptr;
-        Size size = surface_->size();
-        if (!buffer || size.width <= 0 || size.height <= 0) return std::nullopt;
-        CursorImage image;
-        image.width = buffer->width();
-        image.height = buffer->height();
-        image.surfaceWidth = size.width;
-        image.surfaceHeight = size.height;
-        image.hotspotX = hotspotX_;
-        image.hotspotY = hotspotY_;
-        buffer->readShm([&](const uint8_t* data, int32_t stride) {
-            image.pixels = cursorPixelsOf(data, stride, image.width, image.height, buffer->drmFormat());
-        });
-        if (image.pixels.empty()) return std::nullopt;
-        return image;
-    }
+    std::optional<CursorImage> image() const { return surface_->readImage(hotspotX_, hotspotY_); }
 
 private:
     Seat& seat_;

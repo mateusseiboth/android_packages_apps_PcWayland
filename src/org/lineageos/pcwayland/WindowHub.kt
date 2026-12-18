@@ -5,11 +5,15 @@ import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.WindowManager
 import org.lineageos.pcwayland.core.Bounds
 import org.lineageos.pcwayland.core.DaemonResult
+import org.lineageos.pcwayland.core.DragIcon
+import org.lineageos.pcwayland.core.LaunchDisplays
 import org.lineageos.pcwayland.core.TextFieldReport
 import org.lineageos.pcwayland.core.WindowPlacement
 import org.lineageos.pcwayland.core.WindowRequest
@@ -31,6 +35,8 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         var activity: WindowActivity? = null,
         // A full screen request that came before the Activity existed (a game asks while it maps).
         var pendingFullscreen: WindowRequest? = null,
+        // The display xdg_toplevel.set_fullscreen named, until the full screen request that goes with it is handled.
+        var pendingDisplay: Int? = null,
         // Set from a user close until the client answers (unmaps, or opens a dialog of its own, like a save prompt).
         var closeWatch: Runnable? = null,
     )
@@ -40,8 +46,13 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
 
     private val records = mutableMapOf<Int, Record>()
     private val main = Handler(Looper.getMainLooper())
+    private val launches = LaunchDisplays()
 
     fun recordOf(window: Int): Record? = records[window]
+
+    /** A Linux app of [shortcutId] was launched from [displayId]: its window opens there. */
+    fun expectLaunchOn(shortcutId: String, displayId: Int) =
+        launches.expect(shortcutId, displayId, SystemClock.elapsedRealtime())
 
     /** The Linux window that has the focus (0 when none): its container is the one the clipboard's files are for. */
     var focusedWindow = 0
@@ -168,8 +179,25 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     override fun onWindowRequest(window: Int, request: WindowRequest) {
         val record = records[window] ?: return
         val activity = record.activity
-        if (activity != null) return activity.onClientRequest(request)
+        if (activity != null) return deliver(record, activity, request)
         if (request in FULLSCREEN_REQUESTS) record.pendingFullscreen = request
+    }
+
+    override fun onWindowDisplayRequest(window: Int, displayId: Int) {
+        records[window]?.pendingDisplay = displayId
+    }
+
+    // A full screen request that named an output goes to that display first.
+    private fun deliver(record: Record, activity: WindowActivity, request: WindowRequest) {
+        val display = record.pendingDisplay.takeIf { request == WindowRequest.FULLSCREEN }
+        record.pendingDisplay = null
+        activity.moveToDisplay(display) { activity.onClientRequest(request) }
+    }
+
+    /** The display a window asked to be full screen on before its Activity existed, once. */
+    fun takePendingDisplay(window: Int): Int? {
+        val record = records[window] ?: return null
+        return record.pendingDisplay.also { record.pendingDisplay = null }
     }
 
     /** The full screen request a window made before its Activity was up, once. */
@@ -217,10 +245,10 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         return (context.applicationContext as WaylandApp).a11y.isTalkBackQuietFor(container)
     }
 
-    override fun onDragStart(window: Int, types: List<String>, text: ByteArray?, uriList: ByteArray?) {
+    override fun onDragStart(window: Int, types: List<String>, text: ByteArray?, uriList: ByteArray?, icon: DragIcon?) {
         val activity = records[window]?.activity
         val view = activity?.view ?: return NativeCompositor.nativeDragFailed()
-        LinuxDragSource.start(activity, view, text, uriList)
+        LinuxDragSource.start(activity, view, text, uriList, icon)
     }
 
     /** The home of the container the window's app runs in: where the shared storage is for it. */
@@ -231,19 +259,32 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
     }
 
     private fun open(window: Int, record: Record) {
-        val density = context.resources.displayMetrics.density.toDouble()
+        val parent = records[record.parent]?.activity?.takeUnless { it.isFinishing }
+        // A launch from a display wins for a window of its own; a dialog stays with its parent.
+        val launchDisplay = if (parent == null) takeLaunchDisplay(record) else null
+        val shown = launchDisplay?.let(::contextOn) ?: context
+        val density = shown.resources.displayMetrics.density.toDouble()
         val frame = FRAMES.getValue(record.isSelfDecorated)
         val caption = (frame.captionDp * density).toInt()
-        val parent = records[record.parent]?.activity?.takeUnless { it.isFinishing }
         val intent = Intent(context, frame.activity)
             .putExtra(WindowActivity.EXTRA_WINDOW, window)
             .setIdentifier(taskIdentifierOf(record))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         parent?.let { return openOver(it, intent, record, density, caption) }
-        val metrics = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        val metrics = shown.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         val b = WindowPlacement.launchBounds(record.width, record.height, density, metrics.width(), metrics.height(), caption)
-        context.startActivity(intent, ActivityOptions.makeBasic().setLaunchBounds(rectOf(b)).toBundle())
+        val options = ActivityOptions.makeBasic().setLaunchBounds(rectOf(b))
+        launchDisplay?.let(options::setLaunchDisplayId)
+        context.startActivity(intent, options.toBundle())
     }
+
+    // The display the app's launch came from, when it still exists.
+    private fun takeLaunchDisplay(record: Record): Int? =
+        launches.take(AppCatalog(context).linuxAppOf(record.appId), SystemClock.elapsedRealtime())?.takeIf { contextOn(it) != null }
+
+    // A context of the display, for its size and density; null when the display is gone (the window opens as before).
+    private fun contextOn(displayId: Int): Context? =
+        context.getSystemService(DisplayManager::class.java).getDisplay(displayId)?.let(context::createDisplayContext)
 
     // Started by the parent's Activity and on its display: the system would otherwise pick the display
     // of whichever Linux window of ours was on top, maybe another monitor than the parent's.

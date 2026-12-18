@@ -156,6 +156,10 @@ void Presenter::onWindowUnmapped(WindowId id) {
 
 void Presenter::onWindowRequest(WindowId window, WindowRequest request) { bridge_.onWindowRequest(window, request); }
 
+void Presenter::onWindowDisplayRequest(WindowId window, DisplayId display) {
+    bridge_.onWindowDisplayRequest(window, display);
+}
+
 void Presenter::onWindowDrag(WindowId window, uint32_t edges) { bridge_.onWindowDrag(window, edges); }
 
 void Presenter::onWindowSized(WindowId window, Size clientPx, Size framePx) {

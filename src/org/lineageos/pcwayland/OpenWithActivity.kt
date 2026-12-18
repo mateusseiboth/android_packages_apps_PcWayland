@@ -47,12 +47,13 @@ class OpenWithActivity : Activity() {
 
     private fun open(entry: AppShortcut, uri: Uri) {
         val context = applicationContext
+        val displayId = display.displayId
         finish()
         Thread {
             val home = OpenWith.storageOf(entry.app.user.ifEmpty { DEFAULT_USER }, entry.app.isOwnHome)
             val path = FileBridge(context).containerPathOf(uri, home)
                 ?: return@Thread toast(context, R.string.open_with_unreadable)
-            LaunchActivity.launch(context, entry.id, null, listOf(path))
+            LaunchActivity.launch(context, entry.id, null, listOf(path), displayId)
         }.start()
     }
 

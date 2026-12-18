@@ -439,7 +439,14 @@ motion, leave, drop, `wl_data_offer.accept`, `set_actions`, `finish`, and the so
   is the app's own (its MIME types, the data read from the source when the target asks); an Android app that
   takes the drop gets the text and the files (links through `OpenProvider`). The source hears `target`,
   `action`, `dnd_drop_performed`, `dnd_finished` or `cancelled`.
-- Limits: the drag icon surface the app draws is not shown (the tag is); files outside the shared home are not
+- **The drag icon.** The surface the app gives to `start_drag` (GTK's row or file icon, a thumbnail) takes the
+  `wl_data_device` icon role, and its buffer is read at each commit (shm only, up to 1024 px a side) with its hotspot
+  from the `attach` offsets. The drag starts once the first buffer is there (at most 250 ms after `start_drag`)
+  and its shadow is that picture at the size the app drew it, scaled by the density of the window's display
+  (`DragIcon`, `LinuxDragSource`). Because the Android drag begins at once and its shadow is the system's, the icon
+  follows the pointer over other Linux windows, Android windows and other displays alike. An app with no icon, a
+  dmabuf icon or a larger one keeps the small tag.
+- Limits: an icon that changes during the drag is not redrawn; files outside the shared home are not
   offered to Android apps; an Android drag shows Linux windows only text and files; a drop's files are copied
   into the storage when they are not in it (as "Open with" does), which can take a while.
 
@@ -452,8 +459,14 @@ moving the window, or its task, to another monitor moves the Linux window too). 
 `wl_surface.enter` and `leave` for the outputs of its display, its preferred buffer scale and fractional scale,
 a size in that display's logical coordinates (xdg_toplevel configure and configure_bounds), its input is
 scaled by that display's density, and `wp_presentation` feedback names its output and refresh period. The
-primary display is the first output; a display that goes away takes its windows to it. New windows open where
-Android puts them (the display of the window of ours that was on top, or the parent's for a dialog).
+primary display is the first output; a display that goes away takes its windows to it. A dialog opens
+on its parent's display. A window of an app started from the launcher, the taskbar, the apps list, "Open with" or
+the app's page opens on the display it was started from: `LaunchActivity` takes the display it landed on (or
+`EXTRA_DISPLAY`), `WindowHub` remembers it for 30 s (`LaunchDisplays`) and the first window of that app that maps
+gets `ActivityOptions.setLaunchDisplayId`, with its size and caption from that display's density. An app started
+by typing its command in Terminal has no launch to match: it opens where Android puts it (the display of the
+window of ours that was on top). `xdg_toplevel.set_fullscreen(output)` moves the window to the display of that
+`wl_output` before it goes full screen (`onWindowDisplayRequest`, `WindowActivity.moveToDisplay`).
 
 ### Screen readers
 

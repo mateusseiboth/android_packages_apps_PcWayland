@@ -63,6 +63,8 @@ public:
     // set_fullscreen came (SDL, Wine and xwayland-satellite send it before the first commit, when the scene does not
     // know the window yet): onMapped passes it on.
     bool wantsFullscreen = false;
+    // The display of the output set_fullscreen named (none: the one the window is on).
+    std::optional<DisplayId> fullscreenDisplay;
     std::vector<NodeId> shownNodes;  // nodes the last frame carried
     // The last Scene::onWindowSized (cleared on attach, so a new Activity hears it again).
     Size sizedClientPx;

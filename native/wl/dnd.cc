@@ -21,6 +21,10 @@ constexpr uint32_t kButtonLeft = 0x110;
 constexpr int kReadTimeoutMs = 5000;
 constexpr size_t kChunkBytes = 64 * 1024;
 constexpr const char* kUriList = "text/uri-list";
+// How long the drag waits for the icon's first buffer, and the largest icon (buffer pixels, a side) shown.
+constexpr int kIconWaitMs = 250;
+constexpr int32_t kMaxIconSide = 1024;
+constexpr const char* kIconRole = "wl_data_device-icon";
 // What the person gets when both sides allow several: copy, then move, then ask.
 constexpr uint32_t kActionOrder[] = {WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY, WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE,
                                      WL_DATA_DEVICE_MANAGER_DND_ACTION_ASK};
@@ -35,6 +39,10 @@ const char* pickTextMime(const std::vector<std::string>& offered) {
         if (format.kind == ClipKind::Text && isOffered(offered, format.mime)) return format.mime;
     }
     return nullptr;
+}
+
+bool fitsAsIcon(const CursorImage& image) {
+    return image.width <= kMaxIconSide && image.height <= kMaxIconSide;
 }
 
 }  // namespace
@@ -126,13 +134,59 @@ struct Dnd::SourceRead {
     }
 };
 
+// The surface a Linux app gave as the drag's icon. Its pixels are read at each commit (and the buffer given back
+// at once), as the drag starts only when the app's data is read.
+class Dnd::IconRole : public SurfaceRole {
+public:
+    IconRole(Dnd& owner, Surface& surface) : owner_(owner), surface_(&surface) {}
+    void onCommit(Surface&) override {
+        hotspotX_ -= surface_->lastOffsetX();
+        hotspotY_ -= surface_->lastOffsetY();
+        capture();
+        owner_.onIconCommitted();
+    }
+    void onSurfaceDestroyed() override {
+        owner_.onIconGone(*this);
+        delete this;
+    }
+    // What the buffer shows now; kept after the buffer is given back.
+    void capture() {
+        ResourceList callbacks;
+        surface_->moveFrameCallbacksTo(callbacks);
+        uint32_t now = owner_.server_.nowMs();
+        callbacks.consume([now](wl_resource* r) { wl_callback_send_done(r, now); });
+        if (std::optional<CursorImage> read = surface_->readImage(hotspotX_, hotspotY_)) image_ = std::move(read);
+        surface_->markBufferCopied();
+    }
+    Surface* surface() const { return surface_; }
+    bool hasImage() const { return image_.has_value(); }
+    const std::optional<CursorImage>& image() const { return image_; }
+    void startOver() {
+        hotspotX_ = 0;
+        hotspotY_ = 0;
+        image_.reset();
+    }
+
+private:
+    Dnd& owner_;
+    Surface* surface_;
+    int32_t hotspotX_ = 0;
+    int32_t hotspotY_ = 0;
+    std::optional<CursorImage> image_;
+};
+
 Dnd::Dnd(Server& server) : server_(server) {}
 
-Dnd::~Dnd() = default;
+Dnd::~Dnd() {
+    if (iconTimer_) wl_event_source_remove(iconTimer_);
+    for (IconRole* icon : icons_) icon->surface()->clearRole(icon);
+    for (IconRole* icon : icons_) delete icon;
+}
 
 // ---- a Linux app's drag ----
 
-void Dnd::startDrag(wl_client*, wl_resource* source, wl_resource* origin, wl_resource*, uint32_t) {
+void Dnd::startDrag(wl_client*, wl_resource* device, wl_resource* source, wl_resource* origin, wl_resource* icon,
+                    uint32_t) {
     if (!source) return;
     Surface* surface = origin ? Surface::from(origin) : nullptr;
     Window* window = surface ? surface->window() : nullptr;
@@ -148,10 +202,56 @@ void Dnd::startDrag(wl_client*, wl_resource* source, wl_resource* origin, wl_res
     // The mouse button now belongs to Android's drag: the app sees it released and the pointer gone.
     server_.seat().pointerButton(originWindow_, kButtonLeft, false, server_.nowMs());
     server_.seat().pointerLeave(originWindow_);
+    setIcon(device, icon);
     const std::vector<std::string>& mimes = mimesOfSource(source_);
     if (const char* text = pickTextMime(mimes)) readFromSource(text, false);
     if (isOffered(mimes, kUriList)) readFromSource(kUriList, true);
     sendStartIfRead();
+}
+
+// The icon the app drew follows the pointer as the shadow of Android's drag, so the drag starts once the icon has
+// its first buffer (an app commits it right after start_drag), or [kIconWaitMs] later with the tag.
+void Dnd::setIcon(wl_resource* device, wl_resource* icon) {
+    if (!icon) return;
+    Surface* surface = Surface::from(icon);
+    IconRole* role = surface->roleName() == kIconRole ? static_cast<IconRole*>(surface->role()) : nullptr;
+    if (!role) {
+        role = new IconRole(*this, *surface);
+        if (!surface->assignRole(kIconRole, role, device, WL_DATA_DEVICE_ERROR_ROLE)) {
+            delete role;
+            return;
+        }
+        icons_.push_back(role);
+    }
+    role->startOver();
+    role->capture();
+    icon_ = role;
+    if (role->hasImage()) return;
+    iconTimer_ = wl_event_loop_add_timer(
+        server_.loop(),
+        [](void* data) {
+            static_cast<Dnd*>(data)->onIconWaitOver();
+            return 0;
+        },
+        this);
+    wl_event_source_timer_update(iconTimer_, kIconWaitMs);
+}
+
+bool Dnd::isWaitingForIcon() const { return icon_ && !icon_->hasImage() && !isIconWaitOver_; }
+
+void Dnd::onIconWaitOver() {
+    isIconWaitOver_ = true;
+    sendStartIfRead();
+}
+
+void Dnd::onIconCommitted() {
+    if (isActive_ && !isStartSent_) sendStartIfRead();
+}
+
+void Dnd::onIconGone(IconRole& icon) {
+    std::erase(icons_, &icon);
+    if (icon_ == &icon) icon_ = nullptr;
+    if (isActive_ && !isStartSent_) sendStartIfRead();
 }
 
 void Dnd::readFromSource(const char* mime, bool isFiles) {
@@ -186,9 +286,13 @@ void Dnd::onReadDone(SourceRead* read, bool isDone) {
 
 // Android starts its drag once what a drop on an Android app needs is read.
 void Dnd::sendStartIfRead() {
-    if (!source_ || !reads_.empty() || isStartSent_) return;
+    if (!source_ || !reads_.empty() || isStartSent_ || isWaitingForIcon()) return;
     isStartSent_ = true;
     DragStart start{mimesOfSource(source_), startText_, startUriList_};
+    if (icon_ && icon_->hasImage() && fitsAsIcon(*icon_->image())) {
+        start.icon = icon_->image();
+        start.density = server_.densityOf(originWindow_);
+    }
     server_.scene().onDragStart(originWindow_, start);
 }
 
@@ -412,6 +516,10 @@ void Dnd::reset() {
     isActive_ = false;
     isStartSent_ = false;
     isDropPending_ = false;
+    if (iconTimer_) wl_event_source_remove(iconTimer_);
+    iconTimer_ = nullptr;
+    isIconWaitOver_ = false;
+    icon_ = nullptr;
     startText_.reset();
     startUriList_.reset();
     androidMimes_.clear();

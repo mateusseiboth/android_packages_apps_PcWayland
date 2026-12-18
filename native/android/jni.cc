@@ -42,7 +42,7 @@ bool gHasStylus = false;
 
 struct Callbacks {
     jmethodID mapped, changed, unmapped, request, drag, sized, cursor, lock, trayItem, trayRemoved, clipboard, textInput,
-        inputPanel, dragStart, keyMonitor, clientPid;
+        inputPanel, dragStart, keyMonitor, clientPid, displayRequest;
 } gCallbacks;
 
 JNIEnv* envForThisThread() {
@@ -104,6 +104,12 @@ public:
     void onWindowRequest(WindowId window, WindowRequest request) override {
         JNIEnv* env = envForThisThread();
         env->CallStaticVoidMethod(gClass, gCallbacks.request, jint(window), jint(request));
+        clearException(env);
+    }
+
+    void onWindowDisplayRequest(WindowId window, DisplayId display) override {
+        JNIEnv* env = envForThisThread();
+        env->CallStaticVoidMethod(gClass, gCallbacks.displayRequest, jint(window), jint(display));
         clearException(env);
     }
 
@@ -209,8 +215,20 @@ public:
         };
         jbyteArray text = bytesOrNull(start.text);
         jbyteArray uriList = bytesOrNull(start.uriList);
-        env->CallStaticVoidMethod(gClass, gCallbacks.dragStart, jint(window), mimeBytes, text, uriList);
+        // The icon the app drew, as the cursor image goes: pixels, size, logical size and hotspot (none: empty).
+        jintArray pixels = nullptr;
+        if (start.icon) {
+            pixels = env->NewIntArray(jsize(start.icon->pixels.size()));
+            env->SetIntArrayRegion(pixels, 0, jsize(start.icon->pixels.size()),
+                                   reinterpret_cast<const jint*>(start.icon->pixels.data()));
+        }
+        CursorImage icon = start.icon.value_or(CursorImage{});
+        env->CallStaticVoidMethod(gClass, gCallbacks.dragStart, jint(window), mimeBytes, text, uriList, pixels,
+                                  jint(icon.width), jint(icon.height), jint(icon.surfaceWidth),
+                                  jint(icon.surfaceHeight), jint(icon.hotspotX), jint(icon.hotspotY),
+                                  jfloat(start.density));
         clearException(env);
+        if (pixels) env->DeleteLocalRef(pixels);
         env->DeleteLocalRef(mimeBytes);
         if (text) env->DeleteLocalRef(text);
         if (uriList) env->DeleteLocalRef(uriList);
@@ -706,6 +724,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.unmapped = env->GetStaticMethodID(gClass, "onWindowUnmapped", "(I)V");
     gCallbacks.clientPid = env->GetStaticMethodID(gClass, "onWindowClientPid", "(II)V");
     gCallbacks.request = env->GetStaticMethodID(gClass, "onWindowRequest", "(II)V");
+    gCallbacks.displayRequest = env->GetStaticMethodID(gClass, "onWindowDisplayRequest", "(II)V");
     gCallbacks.drag = env->GetStaticMethodID(gClass, "onWindowDrag", "(II)V");
     gCallbacks.sized = env->GetStaticMethodID(gClass, "onWindowSized", "(IIIII)V");
     gCallbacks.cursor = env->GetStaticMethodID(gClass, "onCursor", "(I[IIIIIIII)V");
@@ -714,7 +733,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.trayRemoved = env->GetStaticMethodID(gClass, "onTrayItemRemoved", "(I)V");
     gCallbacks.clipboard = env->GetStaticMethodID(gClass, "onClipboard", "(I[B)V");
     gCallbacks.textInput = env->GetStaticMethodID(gClass, "onTextInput", "(IZII[BIIIIIIZZZ)V");
-    gCallbacks.dragStart = env->GetStaticMethodID(gClass, "onDragStart", "(I[B[B[B)V");
+    gCallbacks.dragStart = env->GetStaticMethodID(gClass, "onDragStart", "(I[B[B[B[IIIIIIIF)V");
     gCallbacks.keyMonitor = env->GetStaticMethodID(gClass, "onKeyMonitor", "([BZIIII)V");
     gCallbacks.inputPanel = env->GetStaticMethodID(gClass, "onInputPanel", "(IZ)V");
     if (env->RegisterNatives(gClass, kMethods, jint(sizeof kMethods / sizeof kMethods[0])) != 0) return JNI_ERR;

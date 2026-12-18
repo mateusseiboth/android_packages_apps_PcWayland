@@ -35,6 +35,7 @@ public:
     void onWindowChanged(WindowId window, const WindowInfo& info) override;
     void onWindowUnmapped(WindowId window) override;
     void onWindowRequest(WindowId window, WindowRequest request) override;
+    void onWindowDisplayRequest(WindowId window, DisplayId display) override;
     void onWindowDrag(WindowId window, uint32_t edges) override;
     void onWindowSized(WindowId window, Size clientPx, Size framePx) override;
     void present(const WindowFrame& frame) override;

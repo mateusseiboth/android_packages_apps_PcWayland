@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -14,6 +15,7 @@ import android.provider.DocumentsContract
 import android.util.Log
 import android.view.DragEvent
 import android.view.View
+import org.lineageos.pcwayland.core.DragIcon
 import org.lineageos.pcwayland.core.DragOffer
 import org.lineageos.pcwayland.core.FileUris
 import java.util.concurrent.Executors
@@ -117,15 +119,20 @@ object LinuxDragSource {
     private const val MAX_LABEL = 40
     private val worker = Executors.newSingleThreadExecutor()
 
-    /** Starts the drag from [view] (the mouse button is still down); tells the compositor when it cannot. */
-    fun start(context: Context, view: View, text: ByteArray?, uriList: ByteArray?) {
+    /**
+     * Starts the drag from [view] (the mouse button is still down); tells the compositor when it cannot. The shadow
+     * is [icon], the surface the app drew for the drag, else a tag with what is dragged. It is Android's drag
+     * shadow over every window, Linux ones included, so it follows the pointer wherever the drag goes.
+     */
+    fun start(context: Context, view: View, text: ByteArray?, uriList: ByteArray?, icon: DragIcon? = null) {
         worker.execute {
             val shares = sharesOf(context, uriList)
             view.post {
                 val label = labelOf(context, text, shares)
                 val clip = clipOf(label, text, shares)
                 val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
-                val isStarted = view.startDragAndDrop(clip, LinuxDragShadow(context, label), LOCAL, flags)
+                val shadow = icon?.takeIf { it.isUsable }?.let(::LinuxIconShadow) ?: LinuxDragShadow(context, label)
+                val isStarted = view.startDragAndDrop(clip, shadow, LOCAL, flags)
                 if (!isStarted) NativeCompositor.nativeDragFailed()
             }
         }
@@ -161,6 +168,21 @@ object LinuxDragSource {
         text != null -> text.decodeToString().lineSequence().firstOrNull().orEmpty().take(MAX_LABEL)
         else -> context.getString(R.string.drag_default_label)
     }.ifEmpty { context.getString(R.string.drag_default_label) }
+
+    // The app's own icon: its buffer scaled to the size the app drew it at on this display.
+    private class LinuxIconShadow(private val icon: DragIcon) : View.DragShadowBuilder() {
+        private val bitmap = Bitmap.createBitmap(icon.pixels, icon.width, icon.height, Bitmap.Config.ARGB_8888)
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+        override fun onProvideShadowMetrics(size: Point, touch: Point) {
+            size.set(icon.shadowWidth, icon.shadowHeight)
+            touch.set(icon.touchX, icon.touchY)
+        }
+
+        override fun onDrawShadow(canvas: Canvas) {
+            canvas.drawBitmap(bitmap, null, RectF(0f, 0f, icon.shadowWidth.toFloat(), icon.shadowHeight.toFloat()), paint)
+        }
+    }
 
     // A small rounded tag under the pointer with what is dragged.
     private class LinuxDragShadow(context: Context, private val label: String) : View.DragShadowBuilder() {

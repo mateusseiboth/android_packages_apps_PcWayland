@@ -70,7 +70,7 @@ Selection& selectionOf(wl_resource* r) { return *static_cast<Selection*>(wl_reso
 
 void deviceStartDrag(wl_client* client, wl_resource* r, wl_resource* source, wl_resource* origin,
                      wl_resource* icon, uint32_t serial) {
-    selectionOf(r).server().dnd().startDrag(client, source, origin, icon, serial);
+    selectionOf(r).server().dnd().startDrag(client, r, source, origin, icon, serial);
 }
 
 void deviceSetSelection(wl_client* client, wl_resource* r, wl_resource* source, uint32_t) {

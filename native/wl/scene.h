@@ -105,10 +105,16 @@ struct TextInputReport {
 
 // What a Linux app drags (wl_data_device.start_drag), read up front for the Android apps that may take the
 // drop: text and a list of files (text/uri-list, as the app wrote it). [mimes] is everything it offers.
+//
+// [icon] is the surface the app drew for the drag (hotspot: where the pointer is in it, logical), when it gave one
+// and its buffer could be read; [density] is Android pixels per logical unit on the window's display, so the icon
+// shows at the size the app drew it.
 struct DragStart {
     std::vector<std::string> mimes;
     std::optional<std::vector<uint8_t>> text;
     std::optional<std::vector<uint8_t>> uriList;
+    std::optional<CursorImage> icon;
+    double density = 1.0;
 };
 
 // A key a screen reader asked to see (org.freedesktop.a11y.KeyboardMonitor's KeyEvent): the focused app did
@@ -128,6 +134,9 @@ public:
     virtual void onWindowChanged(WindowId window, const WindowInfo& info) = 0;
     virtual void onWindowUnmapped(WindowId window) = 0;
     virtual void onWindowRequest(WindowId window, WindowRequest request) = 0;
+    // xdg_toplevel.set_fullscreen named an output: the window should go to that Android display. Sent before the
+    // Fullscreen request it belongs to.
+    virtual void onWindowDisplayRequest(WindowId /*window*/, DisplayId /*display*/) {}
     // xdg_toplevel.move (edges 0) or resize (xdg_toplevel.resize_edge): the window follows the
     // pointer until its button is released.
     virtual void onWindowDrag(WindowId window, uint32_t edges) = 0;

@@ -1,6 +1,7 @@
 package org.lineageos.pcwayland
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import org.lineageos.pcwayland.core.AppShortcut
 import org.lineageos.pcwayland.core.DaemonResult
@@ -24,13 +26,20 @@ class LaunchActivity : Activity() {
         super.onCreate(savedInstanceState)
         val id = intent.getStringExtra(EXTRA_SHORTCUT)
         val action = intent.getStringExtra(EXTRA_ACTION)
+        // The launcher or taskbar that started this is on a display: the app's window opens on it too.
+        val displayId = intent.getIntExtra(EXTRA_DISPLAY, display.displayId)
         finish()
-        if (id != null) launch(applicationContext, id, action)
+        Log.i(TAG, "launch $id from display $displayId")
+        if (id != null) launch(applicationContext, id, action, displayId = displayId)
     }
 
     companion object {
         const val EXTRA_SHORTCUT = "org.lineageos.pcwayland.extra.SHORTCUT"
+        private const val TAG = "PcWayland"
         const val EXTRA_ACTION = "org.lineageos.pcwayland.extra.ACTION"
+
+        /** The display the launch is for, when the caller knows it better than the display this Activity landed on. */
+        const val EXTRA_DISPLAY = "org.lineageos.pcwayland.extra.DISPLAY"
 
         // PcTerminal runs a Linux app made for a terminal in a new tab (its MainActivity, RunActivity).
         private const val TERMINAL_PACKAGE = "org.lineageos.pcterminal"
@@ -48,12 +57,17 @@ class LaunchActivity : Activity() {
         /**
          * Runs the app of [shortcutId] (only apps the catalog knows: never an argv from an intent), or its
          * action [actionId], with [files] (paths inside its container) in place of its Exec field codes.
+         * [displayId] is the display it was launched from (null: unknown): the window opens there.
          */
-        fun launch(context: Context, shortcutId: String, actionId: String? = null, files: List<String> = emptyList()) {
+        fun launch(
+            context: Context, shortcutId: String, actionId: String? = null, files: List<String> = emptyList(),
+            displayId: Int? = null,
+        ) {
             val shortcut = AppCatalog(context).find(shortcutId) ?: return
             val commands = DesktopExec.commandsOf(shortcut.app, actionId, files)
             if (commands.isEmpty()) return toast(context, context.getString(R.string.launch_failed, shortcut.label))
-            if (shortcut.app.isTerminal) return commands.forEach { openInTerminal(context, shortcut, it) }
+            if (shortcut.app.isTerminal) return commands.forEach { openInTerminal(context, shortcut, it, displayId) }
+            displayId?.let { (context.applicationContext as WaylandApp).windows.expectLaunchOn(shortcut.id, it) }
             Thread { commands.forEach { run(context, shortcut, it) } }.start()
         }
 
@@ -75,15 +89,16 @@ class LaunchActivity : Activity() {
             toast(context, message)
         }
 
-        private fun openInTerminal(context: Context, shortcut: AppShortcut, argv: List<String>) {
+        private fun openInTerminal(context: Context, shortcut: AppShortcut, argv: List<String>, displayId: Int?) {
             val intent = Intent(ACTION_RUN)
                 .setClassName(TERMINAL_PACKAGE, TERMINAL_RUN)
                 .putExtra(EXTRA_CONTAINER, shortcut.app.container)
                 .putExtra(EXTRA_ARGV, argv.toTypedArray())
                 .putExtra(EXTRA_CWD, shortcut.app.workDir)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val options = displayId?.let { ActivityOptions.makeBasic().setLaunchDisplayId(it).toBundle() }
             try {
-                context.startActivity(intent)
+                context.startActivity(intent, options)
             } catch (e: ActivityNotFoundException) {
                 toast(context, context.getString(R.string.launch_failed, shortcut.label))
             }
