@@ -36,6 +36,7 @@ class LaunchActivity : Activity() {
         // PcTerminal runs a Linux app made for a terminal in a new tab (its MainActivity, RunActivity).
         private const val TERMINAL_PACKAGE = "org.lineageos.pcterminal"
         private const val TERMINAL_RUN = "org.lineageos.pcterminal.RunActivity"
+        private const val TERMINAL_NETWORK_POLICY = "org.lineageos.pcterminal.NetworkPolicyService"
         private const val ACTION_RUN = "org.lineageos.pcterminal.action.RUN"
         private const val EXTRA_CONTAINER = "org.lineageos.pcterminal.extra.CONTAINER"
         private const val EXTRA_ARGV = "org.lineageos.pcterminal.extra.ARGV"
@@ -63,6 +64,7 @@ class LaunchActivity : Activity() {
             val result = DaemonConnection.withClient { client ->
                 // Connecting makes pc-containerd create the socket folder: serve before the app connects.
                 if (!app.ensureCompositor()) return@withClient null
+                askNetworkPolicy(context)
                 // The network first: the container may be stopped, or running on an older network. The VPN goes
                 // along so the app follows it like one started from the Terminal (the container's own setting).
                 client.start(shortcut.app.container, findDnsServers(context), findVpnNetwork(context))
@@ -75,6 +77,12 @@ class LaunchActivity : Activity() {
                 else -> context.getString(R.string.launch_failed, shortcut.label)
             }
             toast(context, message)
+        }
+
+        // PcTerminal's service keeps the containers on the VPN after this launch; it checks itself that a container exists.
+        private fun askNetworkPolicy(context: Context) {
+            val intent = Intent().setClassName(TERMINAL_PACKAGE, TERMINAL_NETWORK_POLICY)
+            runCatching { context.startService(intent) }
         }
 
         private fun openInTerminal(context: Context, shortcut: AppShortcut, argv: List<String>) {

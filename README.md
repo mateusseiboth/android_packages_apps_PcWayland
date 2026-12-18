@@ -309,7 +309,8 @@ current network's name servers (`NetworkInfo.findDnsServers`, the same choice as
 container's `/etc/resolv.conf` also when it already runs: a container started by a launcher entry, or left running on
 another network, keeps working on a hotspot or a new Wi-Fi. The same request carries the active VPN
 (`findVpnNetwork`: netd network id and name servers, same as PcTerminal's), so the app follows the VPN exactly when the
-containers' "follow the VPN" switch in Terminal says so, as for an app started from a Terminal shell.
+containers' "follow the VPN" switch in Terminal says so, as for an app started from a Terminal shell. It also starts PcTerminal's `NetworkPolicyService` (exported behind the
+signature permission `RUN`), which keeps applying VPN changes while the containers run.
 
 **Terminal apps.** An entry with `Terminal=true` (htop, vim, mc) is listed too and opens in a new Terminal tab:
 `LaunchActivity` starts PcTerminal's `RunActivity` (signature permission `org.lineageos.pcterminal.permission.RUN`)
