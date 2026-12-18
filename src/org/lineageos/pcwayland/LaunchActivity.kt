@@ -15,6 +15,7 @@ import org.lineageos.pcwayland.core.AppShortcut
 import org.lineageos.pcwayland.core.DaemonResult
 import org.lineageos.pcwayland.core.DesktopExec
 import org.lineageos.pcwayland.core.Launch
+import org.lineageos.pcwayland.core.VpnNetwork
 
 /**
  * What a Linux app's launcher entry opens: asks pc-containerd to run the app and goes away. The app's
@@ -44,6 +45,7 @@ class LaunchActivity : Activity() {
         // PcTerminal runs a Linux app made for a terminal in a new tab (its MainActivity, RunActivity).
         private const val TERMINAL_PACKAGE = "org.lineageos.pcterminal"
         private const val TERMINAL_RUN = "org.lineageos.pcterminal.RunActivity"
+        private const val TERMINAL_NETWORK_POLICY = "org.lineageos.pcterminal.NetworkPolicyService"
         private const val ACTION_RUN = "org.lineageos.pcterminal.action.RUN"
         private const val EXTRA_CONTAINER = "org.lineageos.pcterminal.extra.CONTAINER"
         private const val EXTRA_ARGV = "org.lineageos.pcterminal.extra.ARGV"
@@ -76,8 +78,10 @@ class LaunchActivity : Activity() {
             val result = DaemonConnection.withClient { client ->
                 // Connecting makes pc-containerd create the socket folder: serve before the app connects.
                 if (!app.ensureCompositor()) return@withClient null
-                // The name servers first: the container may be stopped, or running on an older network.
-                client.start(shortcut.app.container, findDnsServers(context))
+                askNetworkPolicy(context)
+                // The network first: the container may be stopped, or running on an older network. The VPN goes
+                // along so the app follows it like one started from the Terminal (the container's own setting).
+                client.start(shortcut.app.container, findDnsServers(context), findVpnNetwork(context))
                 client.exec(shortcut.app.container, argv, Launch.environment(), shortcut.app.workDir)
             }
             if (result is DaemonResult.Ok) return
@@ -87,6 +91,12 @@ class LaunchActivity : Activity() {
                 else -> context.getString(R.string.launch_failed, shortcut.label)
             }
             toast(context, message)
+        }
+
+        // PcTerminal's service keeps the containers on the VPN after this launch; it checks itself that a container exists.
+        private fun askNetworkPolicy(context: Context) {
+            val intent = Intent().setClassName(TERMINAL_PACKAGE, TERMINAL_NETWORK_POLICY)
+            runCatching { context.startService(intent) }
         }
 
         private fun openInTerminal(context: Context, shortcut: AppShortcut, argv: List<String>, displayId: Int?) {
@@ -112,13 +122,25 @@ class LaunchActivity : Activity() {
 
 /**
  * The name servers of the network the containers use, for their resolv.conf (at most three, no scoped addresses).
- * Same choice as PcTerminal's: the containers leave through the physical network even while a VPN is active, so a
- * VPN's own name server is not one they can reach.
+ * Same choice as PcTerminal's: for containers that bypass the VPN, a VPN's own name server is not one they can reach
+ * (the daemon swaps in [findVpnNetwork]'s servers when they follow it).
  */
 fun findDnsServers(context: Context): List<String> {
     val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
     val properties = findContainerNetwork(connectivity)?.let(connectivity::getLinkProperties) ?: return emptyList()
     return properties.dnsServers.mapNotNull { it.hostAddress }.filterNot { '%' in it }.take(MAX_DNS)
+}
+
+/**
+ * The active network when it is a VPN: its netd id (read from the network handle, `netId << 32 | 0xcafed00d`) and
+ * its name servers. Same choice as PcTerminal's `findVpnNetwork`; pc-containerd decides whether the containers follow it.
+ */
+fun findVpnNetwork(context: Context): VpnNetwork {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return VpnNetwork.NONE
+    val active = connectivity.activeNetwork?.takeIf { isVpn(connectivity, it) } ?: return VpnNetwork.NONE
+    val netId = (active.networkHandle shr NET_ID_SHIFT).toInt()
+    val dns = connectivity.getLinkProperties(active)?.dnsServers.orEmpty().mapNotNull { it.hostAddress }.filterNot { '%' in it }.take(MAX_DNS)
+    return VpnNetwork(netId, dns)
 }
 
 private fun findContainerNetwork(connectivity: ConnectivityManager): Network? {
@@ -138,3 +160,4 @@ private fun isPhysicalInternet(connectivity: ConnectivityManager, network: Netwo
 }
 
 private const val MAX_DNS = 3
+private const val NET_ID_SHIFT = 32

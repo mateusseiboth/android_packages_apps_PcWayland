@@ -38,6 +38,13 @@ data class LinuxAppAction(val id: String, val name: String, val argv: List<Strin
  * no launcher entry); [workDir] is Path=; [file] the desktop file inside the container; [source] "user",
  * "system", "flatpak" or "flatpak-user"; [user] the container's account, filled from `list`.
  */
+/** The active VPN's netd network id (0 when there is none) and its name servers, as pc-containerd's `start` takes them. */
+data class VpnNetwork(val netId: Int, val dns: List<String>) {
+    companion object {
+        val NONE = VpnNetwork(0, emptyList())
+    }
+}
+
 data class LinuxApp(
     val container: String,
     val id: String,
@@ -93,9 +100,15 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
     /**
      * Starts [container] (or only its missing session pieces) with [dns] as its name servers, so a Linux app opened
      * from the launcher does not run with the resolv.conf of the last network. An empty [dns] leaves the file as it is.
+     * [vpn] is the active VPN (PcTerminal's `start`, PROTOCOL.md): with it the daemon applies the containers' "follow
+     * the VPN" setting before the app runs, the same as for an app started from the Terminal. Null leaves the policy.
      */
-    fun start(container: String, dns: List<String>): DaemonResult<Unit> =
-        request(mapOf("cmd" to "start", "name" to container) + (if (dns.isEmpty()) emptyMap() else mapOf("dns" to dns))) { }
+    fun start(container: String, dns: List<String>, vpn: VpnNetwork? = null): DaemonResult<Unit> =
+        request(mapOf("cmd" to "start", "name" to container) + dnsMembers(dns, vpn)) { }
+
+    private fun dnsMembers(dns: List<String>, vpn: VpnNetwork?): Map<String, Any?> =
+        (if (dns.isEmpty()) emptyMap() else mapOf("dns" to dns)) +
+            (if (vpn == null) emptyMap() else mapOf("vpn_net_id" to vpn.netId, "vpn_dns" to vpn.dns))
 
     /** Runs [argv] without a terminal, in [cwd] (null: the home). */
     fun exec(container: String, argv: List<String>, env: Map<String, String>, cwd: String? = null): DaemonResult<Long> {
