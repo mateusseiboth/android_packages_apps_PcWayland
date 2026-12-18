@@ -50,6 +50,13 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
 
     fun recordOf(window: Int): Record? = records[window]
 
+    // The display of the Terminal window that has the focus, null when none has it.
+    private var terminalDisplay: Int? = null
+
+    fun onTerminalDisplay(displayId: Int?) {
+        terminalDisplay = displayId
+    }
+
     /** A Linux app of [shortcutId] was launched from [displayId]: its window opens there. */
     fun expectLaunchOn(shortcutId: String, displayId: Int) =
         launches.expect(shortcutId, displayId, SystemClock.elapsedRealtime())
@@ -278,9 +285,12 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
         context.startActivity(intent, options.toBundle())
     }
 
-    // The display the app's launch came from, when it still exists.
-    private fun takeLaunchDisplay(record: Record): Int? =
-        launches.take(AppCatalog(context).linuxAppOf(record.appId), SystemClock.elapsedRealtime())?.takeIf { contextOn(it) != null }
+    // The display the app's launch came from; else, for an app nobody launched through us, the display of the Terminal
+    // window that has the focus (the app was typed there). Only when it still exists.
+    private fun takeLaunchDisplay(record: Record): Int? {
+        val launched = launches.take(AppCatalog(context).linuxAppOf(record.appId), SystemClock.elapsedRealtime())
+        return (launched ?: terminalDisplay)?.takeIf { contextOn(it) != null }
+    }
 
     // A context of the display, for its size and density; null when the display is gone (the window opens as before).
     private fun contextOn(displayId: Int): Context? =

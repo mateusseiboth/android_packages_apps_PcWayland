@@ -464,8 +464,10 @@ on its parent's display. A window of an app started from the launcher, the taskb
 the app's page opens on the display it was started from: `LaunchActivity` takes the display it landed on (or
 `EXTRA_DISPLAY`), `WindowHub` remembers it for 30 s (`LaunchDisplays`) and the first window of that app that maps
 gets `ActivityOptions.setLaunchDisplayId`, with its size and caption from that display's density. An app started
-by typing its command in Terminal has no launch to match: it opens where Android puts it (the display of the
-window of ours that was on top). `xdg_toplevel.set_fullscreen(output)` moves the window to the display of that
+by typing its command in Terminal has no launch to match: PcTerminal reports the display of its focused window
+(`TerminalDisplayReceiver`, signature permission `TERMINAL_DISPLAY`; sent on focus, on moving to another display and
+when it loses the focus) and a window that maps while a Terminal window has the focus opens there. With no Terminal
+focus it opens where Android puts it (the display of the window of ours that was on top). `xdg_toplevel.set_fullscreen(output)` moves the window to the display of that
 `wl_output` before it goes full screen (`onWindowDisplayRequest`, `WindowActivity.moveToDisplay`).
 
 ### Screen readers

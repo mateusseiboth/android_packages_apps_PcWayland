@@ -40,6 +40,11 @@
         android:name="org.lineageos.pcwayland.permission.TRAY"
         android:protectionLevel="signature" />
 
+    <!-- PcTerminal tells which display its focused window is on (TerminalDisplayReceiver). -->
+    <permission
+        android:name="org.lineageos.pcwayland.permission.TERMINAL_DISPLAY"
+        android:protectionLevel="signature" />
+
     <application
         android:name=".WaylandApp"
         android:label="@string/app_name"
@@ -546,6 +551,12 @@
                 <action android:name="org.lineageos.window.action.CLOSE_REQUESTED" />
             </intent-filter>
         </receiver>
+
+        <!-- The display of PcTerminal's focused window: where an app typed in a Terminal opens its window. -->
+        <receiver
+            android:name=".TerminalDisplayReceiver"
+            android:exported="true"
+            android:permission="org.lineageos.pcwayland.permission.TERMINAL_DISPLAY" />
 
         <!-- A click, a button or a dismissal of a Linux notification (LinuxNotifications' PendingIntents). -->
         <receiver
