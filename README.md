@@ -307,7 +307,9 @@ matches the keywords; the App Library puts the app in Linux apps and in the cate
 **Name servers.** Before it runs an app, `LaunchActivity` asks pc-containerd to `start` the container with the
 current network's name servers (`NetworkInfo.findDnsServers`, the same choice as PcTerminal's), which rewrites the
 container's `/etc/resolv.conf` also when it already runs: a container started by a launcher entry, or left running on
-another network, keeps working on a hotspot or a new Wi-Fi.
+another network, keeps working on a hotspot or a new Wi-Fi. The same request carries the active VPN
+(`findVpnNetwork`: netd network id and name servers, same as PcTerminal's), so the app follows the VPN exactly when the
+containers' "follow the VPN" switch in Terminal says so, as for an app started from a Terminal shell.
 
 **Terminal apps.** An entry with `Terminal=true` (htop, vim, mc) is listed too and opens in a new Terminal tab:
 `LaunchActivity` starts PcTerminal's `RunActivity` (signature permission `org.lineageos.pcterminal.permission.RUN`)
