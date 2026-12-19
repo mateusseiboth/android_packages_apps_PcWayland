@@ -192,6 +192,9 @@ delay and rate (Settings > Keyboard: `key_repeat_timeout`, `key_repeat_delay`, `
 when the compositor starts; a change reaches the apps at the next login.
 A locked pointer (`zwp_locked_pointer_v1`) becomes Android pointer capture and relative motion, and gets no absolute
 motion while locked. The hover exit Android sends when capture starts (the mouse reset) is not a pointer leave.
+Android also ends the hover before a touchpad's two-finger scroll or pinch and starts it again after, with the pointer
+still in place; a hover exit becomes `wl_pointer.leave` only 50 ms later, if no such gesture or hover came first, so
+the scroll and the gestures keep their surface.
 A cursor the client names (`wp_cursor_shape_manager_v1` 2, what GTK 4 and Qt 6 use) is Android's own pointer of
 that kind (`WaylandView.SHAPE_TYPES`: `PointerIcon.getSystemIcon`), so a Linux window shows the system pointer and
 follows the style chosen in Settings > System > Mouse (default, white, with tail). A client that draws its own

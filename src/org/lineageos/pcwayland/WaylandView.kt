@@ -40,6 +40,8 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     // The client locked the pointer. Set before capture is asked for: Android resets the mouse when capture
     // starts, and the hover exit of that reset may come before hasPointerCapture() turns true.
     private var isCaptureWanted = false
+    // A hover exit becomes a pointer leave only if no touchpad scroll or pinch follows it (onLeave).
+    private val sendLeave = Runnable { NativeCompositor.nativeLeave(window) }
 
     /** The client's title bar is moving or resizing the window (TaskDrag). */
     val isDragging: Boolean get() = drag != null
@@ -92,7 +94,10 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
             MotionEvent.CLASSIFICATION_PINCH to gestures::onPinch,
             MotionEvent.CLASSIFICATION_MULTI_FINGER_SWIPE to gestures::onSwipe,
         )[event.classification]
-        if (touchpadGesture != null) return touchpadGesture(event)
+        if (touchpadGesture != null) {
+            removeCallbacks(sendLeave)
+            return touchpadGesture(event)
+        }
         drag?.let { return onDrag(it, event) }
         if (isPen(event)) return onPenTouch(event)
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
@@ -320,6 +325,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     }
 
     private fun onMove(event: MotionEvent) {
+        removeCallbacks(sendLeave)
         NativeCompositor.nativeMotion(window, event.x, event.y, event.eventTime)
         val dx = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X)
         val dy = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)
@@ -335,11 +341,17 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
 
     // While the pointer is locked the hover exit is the mouse reset of pointer capture, not the pointer
     // leaving: a wl_pointer.leave would make the client drop its lock.
+    // A touchpad's two-finger scroll and pinch also start with a hover exit (UncapturedGestureConverter
+    // ends the hover before its fake finger goes down) and end with a hover enter, while the pointer stays
+    // put. A leave then would take the pointer focus the scroll's axis events and the gestures go to, so
+    // the leave waits a moment and is dropped when such a gesture or a hover comes first. The exit and the
+    // finger's down arrive together, and input already queued is handled before a delayed runnable.
     private fun onLeave() {
         lastX = Float.NaN
         lastY = Float.NaN
         if (isCaptureWanted) return
-        NativeCompositor.nativeLeave(window)
+        removeCallbacks(sendLeave)
+        postDelayed(sendLeave, LEAVE_DELAY_MS)
     }
 
     private fun onButtons(event: MotionEvent) = sendButtons(event.buttonState, event.eventTime)
@@ -362,6 +374,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     companion object {
         private const val AXIS_SOURCE_WHEEL = 0
         private const val AXIS_SOURCE_FINGER = 1
+        private const val LEAVE_DELAY_MS = 50L
         private val DRAG_ENDS = setOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)
         private val PEN_TOOLS = mapOf(
             MotionEvent.TOOL_TYPE_STYLUS to StylusMapping.TOOL_PEN,
