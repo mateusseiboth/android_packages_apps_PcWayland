@@ -295,8 +295,10 @@ Producer::BufferPlan Producer::planBuffers() const {
     return {kMemfdBuffers, 2, 8, 1, negotiatedWidth_ * kBytesPerPixel, SPA_DATA_MemFd};
 }
 
+// Not between a new size and its format: the plan would mix the new buffers' strides with the old height.
 void Producer::announceBuffers() {
-    if (!hasFormat_ || (isDmabuf_ && !countLiveSlots())) return;
+    bool isFormatOfShape = negotiatedWidth_ == shape_.width && negotiatedHeight_ == shape_.height;
+    if (!hasFormat_ || !isFormatOfShape || (isDmabuf_ && !countLiveSlots())) return;
     uint8_t storage[1024];
     spa_pod_builder builder = SPA_POD_BUILDER_INIT(storage, sizeof storage);
     BufferPlan plan = planBuffers();

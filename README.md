@@ -661,7 +661,9 @@ missing file, 3 when the FIFO is missing, 4 when refused or nobody reads it for 
     PipeWire whose buffers are Android's own dmabufs (DmaBuf, LINEAR), or copies of them (MemFd) for a consumer that
     takes no dmabuf; `Start` returns that node, and the app opens it through the frontend's `OpenPipeWireRemote`.
     A notification ("Sharing the screen with ...") stays while the cast runs; its Stop ends the cast, and the app
-    sees its session close. A rotation or a new resolution renegotiates the stream with the new size.
+    sees its session close. A rotation or a new resolution renegotiates the stream with the new size. OBS keeps its
+    canvas and the source's place on it: after a rotation the portrait picture runs past a landscape canvas, and
+    OBS stripes the part outside it (Transform > Fit to screen, or the canvas size in its Video settings).
   - **Print**: `PreparePrint` gives the app's settings back as they are; `Print` sends the PDF the app made, and
     Android's print dialog (`PrintManager`) chooses the printer, pages and copies. Only PDF is printed.
   - **Access**: xdg-desktop-portal's permission questions (a sandboxed app's screenshot, the camera, the
