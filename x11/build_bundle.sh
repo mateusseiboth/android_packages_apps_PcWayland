@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds the X11 bundle every container gets at /run/pc-x11: Xwayland (ours, with glamor, DRI3 and GLX, and
 # its own Mesa), xwayland-satellite, xkbcomp, the XKB data, dbus-daemon, pc-tray and pc-tray-x11 (the
-# system tray), pc-notifications (Linux notifications in Android), pc-portal (the xdg-desktop-portal backend), pc-a11y (the keyboard monitor for screen readers), pc-x11-kill (ends the app of a hung X11 window) and xdg-open (links and files to Android), with their libraries and their own ld.so, so they run whatever the container's distro and libc. Built in a Fedora
+# system tray), pc-notifications (Linux notifications in Android), pc-portal (the xdg-desktop-portal backend) and
+# pc-screencast (its screen casts, with libpipewire's client modules and plugins), pc-a11y (the keyboard monitor for screen readers), pc-x11-kill (ends the app of a hung X11 window) and xdg-open (links and files to Android), with their libraries and their own ld.so, so they run whatever the container's distro and libc. Built in a Fedora
 # container (podman): nothing is installed on the host.
 #   x11/build_bundle.sh [OUT]      default OUT: <tree>/out/pc-x11
 set -euo pipefail
