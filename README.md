@@ -637,7 +637,9 @@ missing file, 3 when the FIFO is missing, 4 when refused or nobody reads it for 
   it serves, and the distro's gnome-keyring, when installed, for Secret.
 - **pc-portal** (`x11/pc-portal`, in the X11 bundle; pc-containerd starts it with the session, piece `portal`,
   and D-Bus can start it too through the bundle's service file) owns `org.freedesktop.impl.portal.desktop.capivaos`
-  and talks to Android over the bridge (`BRIDGE.md`, service `portal`), each request answered by its id:
+  and talks to Android over the bridge (`BRIDGE.md`, service `portal`), each request answered by its id. It writes
+  its messages, and those of the `pc-screencast` it starts, to `/var/tmp/pc-portal.log` in the container (cut at
+  64 KiB), which reaches PcDiagnostics' log zip through pc-containerd's `base_logs`:
   - **FileChooser**: `OpenFile` (files or a folder, the filters' mime types) and `SaveFile` open Android's
     document picker (`PortalActivity`). Files of the person's storage are already in the shared home; other
     documents (Drive, another app) are copied into `.cache/pc-wayland/open` first (`FileBridge`). A folder and a

@@ -2,8 +2,10 @@
 // connect again. pc-containerd
 // starts it with the session (D-Bus may start it first, through the bundle's service file); it waits for
 // the bus, and for Android whenever it is not there.
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -19,6 +21,26 @@ using namespace pcportal;
 namespace {
 
 constexpr int kBusWaitSeconds = 60;
+// pc-containerd hands its end to Diagnostics with the container's other logs (base_logs, PROTOCOL.md).
+constexpr char kLogPath[] = "/var/tmp/pc-portal.log";
+constexpr off_t kLogMaxBytes = 64 * 1024;
+
+// pc-containerd starts the session's pieces with stderr on /dev/null: pc-portal's messages, and those of the
+// ScreenCast producers it starts (they share its stderr), go to kLogPath instead. Left alone in a terminal.
+void openLog() {
+    if (isatty(STDERR_FILENO)) return;
+    int fd = open(kLogPath, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    struct stat st;
+    bool isLong = fstat(fd, &st) == 0 && st.st_size > kLogMaxBytes;
+    [[maybe_unused]] int truncated = isLong ? ftruncate(fd, 0) : 0;
+    if (dup2(fd, STDERR_FILENO) >= 0) setvbuf(stderr, nullptr, _IOLBF, 0);
+    close(fd);
+    time_t now = time(nullptr);
+    char stamp[32] = "";
+    strftime(stamp, sizeof stamp, "%F %T", localtime(&now));
+    std::fprintf(stderr, "pc-portal: started %s (pid %d)\n", stamp, int(getpid()));
+}
 
 sd_bus* openBus() {
     for (int i = 0; i < kBusWaitSeconds; i++) {
@@ -45,6 +67,7 @@ int msUntilBusTimeout(sd_bus* bus) {
 int main() {
     // The ScreenCast producers (pc-screencast) are reaped by the kernel: no zombie when one ends.
     signal(SIGCHLD, SIG_IGN);
+    openLog();
     sd_bus* bus = openBus();
     if (!bus) {
         std::fprintf(stderr, "pc-portal: no session bus\n");
