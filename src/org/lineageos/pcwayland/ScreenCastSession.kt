@@ -234,9 +234,15 @@ class ScreenCastSession(
         onEnded(this)
     }
 
+    // Not a silent one: the silent section shows it collapsed, Stop hidden. At default importance it is the newest
+    // of the alerting ones, so the shade opens it with Stop in view, as Android's screen recording; without sound.
     private fun showNotification() {
+        notifications.deleteNotificationChannel(OLD_CHANNEL)
         notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.screencast_channel), NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, context.getString(R.string.screencast_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+            },
         )
         val intent = Intent(ACTION_STOP, Uri.fromParts(URI_SCHEME, serial.toString(), null), context, ScreenCastStopReceiver::class.java)
         val stop = PendingIntent.getBroadcast(context, serial, intent, PendingIntent.FLAG_IMMUTABLE)
@@ -245,6 +251,7 @@ class ScreenCastSession(
             .setContentTitle(context.getString(R.string.screencast_sharing, label))
             .setContentText(context.getString(R.string.screencast_sharing_text))
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_STATUS)
             .addAction(Notification.Action.Builder(null, context.getString(R.string.screencast_stop), stop).build())
             .build()
@@ -257,7 +264,8 @@ class ScreenCastSession(
 
     companion object {
         private const val TAG = "PcWayland"
-        private const val CHANNEL = "screencast"
+        private const val CHANNEL = "screencast_active"
+        private const val OLD_CHANNEL = "screencast" // silent: a channel's importance cannot be raised by its app
         private const val NOTIFICATION_TAG = "screencast"
         private const val URI_SCHEME = "pcwayland-cast"
         const val ACTION_STOP = "org.lineageos.pcwayland.action.STOP_SCREENCAST"
