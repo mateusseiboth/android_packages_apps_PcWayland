@@ -342,13 +342,16 @@
                 android:value="true" />
         </activity>
 
-        <!-- A Linux app's launcher shortcut: runs the app and goes away. Takes only a shortcut id. -->
+        <!-- A Linux app's launcher shortcut: runs the app and goes away. Takes only a shortcut id. Never
+             recreated on a configuration change (desktop windowing resizing its new task): onCreate would
+             run the app again, two windows from one click (tests/test_manifest.py). -->
         <activity
             android:name=".LaunchActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity=""
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|colorMode|touchscreen"
             android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- Launcher3's jump list: LaunchActivity with one of the app's actions (EXTRA_ACTION). Only launchers
@@ -389,7 +392,8 @@
             android:theme="@style/Theme.PcWayland.Invisible" />
 
         <!-- Opens an Android file with a Linux app (README, "Open with Linux apps"). Files names the app
-             (EXTRA_SHORTCUT); Android's chooser reaches it through the aliases below. -->
+             (EXTRA_SHORTCUT); Android's chooser reaches it through the aliases below. Never recreated on a
+             configuration change, as LaunchActivity. -->
         <activity
             android:name=".OpenWithActivity"
             android:label="@string/open_with_label"
@@ -397,6 +401,7 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity=""
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|colorMode|touchscreen"
             android:theme="@style/Theme.PcWayland.Invisible" />
         <!-- One per major type, turned on by ShortcutSync while some Linux app opens files of it, so the
              chooser offers "Linux app" only for types a Linux app takes. -->

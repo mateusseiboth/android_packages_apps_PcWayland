@@ -25,6 +25,9 @@ import org.lineageos.pcwayland.core.VpnNetwork
 class LaunchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A copy Android recreated for a configuration change the manifest does not list: the first one
+        // already ran the app (savedInstanceState is null here, since finish() came first).
+        if (lastNonConfigurationInstance != null) return finish()
         val id = intent.getStringExtra(EXTRA_SHORTCUT)
         val action = intent.getStringExtra(EXTRA_ACTION)
         // The launcher or taskbar that started this is on a display: the app's window opens on it too.
@@ -34,9 +37,12 @@ class LaunchActivity : Activity() {
         if (id != null) launch(applicationContext, id, action, displayId = displayId)
     }
 
+    override fun onRetainNonConfigurationInstance(): Any = LAUNCHED
+
     companion object {
         const val EXTRA_SHORTCUT = "org.lineageos.pcwayland.extra.SHORTCUT"
         private const val TAG = "PcWayland"
+        private val LAUNCHED = Any()
         const val EXTRA_ACTION = "org.lineageos.pcwayland.extra.ACTION"
 
         /** The display the launch is for, when the caller knows it better than the display this Activity landed on. */
