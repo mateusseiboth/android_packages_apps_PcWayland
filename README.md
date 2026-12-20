@@ -622,12 +622,16 @@ missing file, 3 when the FIFO is missing, 4 when refused or nobody reads it for 
 ```
  container: app ──D-Bus──► xdg-desktop-portal ──D-Bus──► pc-portal ──bridge──► LinuxPortal ──► PortalActivity
             (Flatpak, Chrome,   (the distro's)     impl.portal.*      "portal"    wake locks,    picker, dialog,
-             GTK, Qt...)                           desktop.capivaos               screenshots     print
+             GTK, Qt, OBS...)                      desktop.capivaos               screenshots,    print
+                                                       │                          screen casts
+                                                       └─► pc-screencast ◄──cast socket── ScreenCastSession
+                                                           (PipeWire node)    (dmabufs)    (VirtualDisplay)
 ```
 
-- **The frontend** is the distro's `xdg-desktop-portal` (`dnf install xdg-desktop-portal`, `apt install
-  xdg-desktop-portal`; Flatpak pulls it in). It is not in the bundle: it is a GLib program that the distro's
-  D-Bus service file starts, and it works with the distro's document portal and permission store. pc-containerd
+- **The frontend** is the distro's `xdg-desktop-portal`, one of the base packages pc-containerd installs in every
+  container it knows the distribution of (PcTerminal's README, "Session"; Flatpak pulls it in too). It is not in the
+  bundle: it is a GLib program that the distro's D-Bus service file starts, and it works with the distro's
+  document portal and permission store. pc-containerd
   sets `XDG_CURRENT_DESKTOP=CapivaOS` and `XDG_DESKTOP_PORTAL_DIR=/run/pc-x11/share/xdg-desktop-portal/portals`, so
   it reads only the bundle's backends and `capivaos-portals.conf` there (`x11/portal`): pc-portal for everything
   it serves, and the distro's gnome-keyring, when installed, for Secret.
@@ -647,6 +651,17 @@ missing file, 3 when the FIFO is missing, 4 when refused or nobody reads it for 
     closes the request or the connection ends. `CreateMonitor` reports a running session that never ends.
   - **Screenshot**: a capture of the whole display (`IWindowManager.captureDisplay`, `READ_FRAME_BUFFER`; secure
     windows come out black), saved as `~/Pictures/Screenshots/Screenshot_<date>-<time>.png`.
+  - **ScreenCast** (version 4): the whole screen as a PipeWire video source, for OBS's "Screen Capture
+    (PipeWire)", browsers' screen sharing and video calls. `AvailableSourceTypes` is 1 (monitor) and
+    `AvailableCursorModes` 1 (hidden: the pointer is not in the mirror). `Start` asks Android
+    (`portal.screencast_start`): a dialog asks the person, then `ScreenCastSession` mirrors display 0 into a private
+    `VirtualDisplay` (`VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR`, `CAPTURE_VIDEO_OUTPUT`) drawn into an `ImageReader`
+    (RGBX_8888, linear buffers), and answers with its size and one end of a socketpair (BRIDGE.md, "The cast
+    socket"). pc-portal starts the bundle's `pc-screencast` with it: a `Video/Source` node in the container's
+    PipeWire whose buffers are Android's own dmabufs (DmaBuf, LINEAR), or copies of them (MemFd) for a consumer that
+    takes no dmabuf; `Start` returns that node, and the app opens it through the frontend's `OpenPipeWireRemote`.
+    A notification ("Sharing the screen with ...") stays while the cast runs; its Stop ends the cast, and the app
+    sees its session close. A rotation or a new resolution renegotiates the stream with the new size.
   - **Print**: `PreparePrint` gives the app's settings back as they are; `Print` sends the PDF the app made, and
     Android's print dialog (`PrintManager`) chooses the printer, pages and copies. Only PDF is printed.
   - **Access**: xdg-desktop-portal's permission questions (a sandboxed app's screenshot, the camera, the
@@ -706,10 +721,10 @@ ours); the core protocol comes from `external/wayland`.
 | --- | --- |
 | `native/core` | Plain C++: regions, xdg configure/ack rules, popup positioning, scale math, keymap text, text-input state, formats and modifiers, minigbm handle, dmabuf checks, shm copy damage, cursor pixels, socket, task queue |
 | `native/wl` | The Wayland server: surfaces and subsurfaces, xdg-shell, decorations, seat (pointer, keyboard, touch), pointer gestures, tablets, text input, outputs and friends, linux-dmabuf; `Scene` is what it asks of Android |
-| `native/android` | The `Scene` on Android (`Presenter`), buffer import, EGL formats, the compositor thread, JNI |
+| `native/android` | The `Scene` on Android (`Presenter`), buffer import, EGL formats, the compositor thread, JNI, the screen cast's socket (`screencast.cc`) |
 | `core/` | Plain Kotlin: pc-containerd client and JSON, Exec lines and templates, shortcut plan, catalog file, packages of Linux apps, open with, app watch, key layouts, pointer and stylus mapping, input method fields, launch bounds, window drags, SVG icons, audio and microphone formats and idle policy, Android's settings for the containers, the bridge's messages and peers, Linux notifications, the portal's requests and answers |
-| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `SelfDecoratedWindowActivity`, `TaskBounds`, `TaskDrag`, `WaylandView`, `TouchpadGestures`, `WaylandIme`, `InputDevices`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `OpenWithActivity`, `FileBridge`, `LinuxAppsProvider`, `LinuxAppInfoActivity`, `UninstallActivity`, `Uninstaller`, `CompositorService`, `AudioHub`, `AudioOut`, `AudioPlayer`, `MicIn`, `SettingsSync`, `TrayHub`, `TrayService`, `ClipboardSync`, `ClipProvider`, `LinuxBridgeService`, `BridgeConnection`, `BridgeHandler`, `PeerContainers`, `LinuxNotifications`, `NotificationActionReceiver`, `LinuxPortal`, `PortalActivity`, `IconBitmaps` |
-| `x11/` | The X11 bundle every container gets (`build_bundle.sh`) with `pc-tray` and `pc-tray-x11`, the tray of the container's session, `pc-notifications`, its notification server, and `pc-portal` with its data (`x11/portal`), the xdg-desktop-portal backend |
+| `src/` | Android: `NativeCompositor`, `WindowHub`, `WindowActivity`, `SelfDecoratedWindowActivity`, `TaskBounds`, `TaskDrag`, `WaylandView`, `TouchpadGestures`, `WaylandIme`, `InputDevices`, `KeyboardLayouts`, `ShortcutSync`, `AppCatalog`, `LaunchActivity`, `AppsActivity`, `OpenWithActivity`, `FileBridge`, `LinuxAppsProvider`, `LinuxAppInfoActivity`, `UninstallActivity`, `Uninstaller`, `CompositorService`, `AudioHub`, `AudioOut`, `AudioPlayer`, `MicIn`, `SettingsSync`, `TrayHub`, `TrayService`, `ClipboardSync`, `ClipProvider`, `LinuxBridgeService`, `BridgeConnection`, `BridgeHandler`, `PeerContainers`, `LinuxNotifications`, `NotificationActionReceiver`, `LinuxPortal`, `PortalActivity`, `ScreenCastSession`, `ScreenCastStopReceiver`, `IconBitmaps` |
+| `x11/` | The X11 bundle every container gets (`build_bundle.sh`) with `pc-tray` and `pc-tray-x11`, the tray of the container's session, `pc-notifications`, its notification server, `pc-portal` with its data (`x11/portal`), the xdg-desktop-portal backend, and `pc-screencast`, its screen casts' PipeWire producer (with the bundle's libpipewire, client modules, SPA plugins and `client.conf`, behind a launcher that sets `PIPEWIRE_MODULE_DIR`, `SPA_PLUGIN_DIR` and `PIPEWIRE_CONFIG_DIR`) |
 
 ## Tests
 
@@ -753,7 +768,10 @@ reading and writing the `open` FIFO and the FIFOs of `audio/` there and the cont
 `system_app` creating the `bridge` socket there, the container processes connecting to it (`unix_stream_socket
 connectto`), `fd use` of their memfds, and `system_app` reading the cgroups' `cgroup.procs`; the clipboard's pipes
 (fds passed over the socket: `fd use` and `fifo_file` read and write between `system_app` and the containers'
-processes) and `system_app` reading Android's clipboard in the background.
+processes) and `system_app` reading Android's clipboard in the background; for screen casts, the container
+processes using `system_app`'s cast socket (`fd use`, `unix_stream_socket` read and write) and the gralloc's
+dmabufs it passes on (`fd use` on `hal_graphics_allocator`, read and map of the buffers), noted in PcTerminal's
+`pc_containerd.te`.
 
 ## Not done yet (phase 3)
 
@@ -786,8 +804,13 @@ Clean places to add them:
   find the bundle's `capivaos-android.desktop` for http, https and mailto (`XDG_DATA_DIRS`); files of a type no
   Linux app takes reach Android only through the portal's `OpenURI` or `xdg-open`.
 - Portals: no window is told apart (`parent_window` is ignored): a screenshot is always the whole display, and
-  the picker and dialogs open as Android windows of their own. No `PickColor`, `SaveFiles`, `ScreenCast`,
+  the picker and dialogs open as Android windows of their own. No `PickColor`, `SaveFiles`,
   `RemoteDesktop`, `GlobalShortcuts`, `Email`, `Account`, `Wallpaper`, `Background` or `DynamicLauncher`.
+- ScreenCast: the whole default display only (no single window, no other display), no pointer (neither in the
+  picture nor as metadata), no Android sound, and nothing is remembered: every start asks again (`persist_mode` and
+  `restore_data` are ignored). Secure windows come out black. DmaBuf needs the consumer to import LINEAR buffers;
+  the MemFd copy needs the gralloc's buffers to be mappable. While Android's buffer pool grows (the first frames),
+  the stream's buffers are negotiated again with each new one.
 - Taskbar: a window's app is fixed when it opens. An app that changes its app_id after mapping keeps
   the first one there.
 - Icons: PNG and SVG (drawn by `core/Svg.kt` and `SvgRenderer`: paths, basic shapes, groups,

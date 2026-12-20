@@ -32,7 +32,10 @@ the files it received, in order, and closes them once the line is handled. A mem
 gives its index among the line's fds (`"fd":0`). Files are read with `pread` from offset 0 (a memfd shares
 its offset with the sender). More than 16 files received without lines to take them closes the connection.
 
-Today only clients send files (pictures, as sealed memfds; the PDF of a print request).
+Both sides send files. Clients send pictures (sealed memfds) and the PDF of a print request; Android sends the
+cast socket of a screen cast (`portal.response` to `portal.screencast_start`). Android sets the files on the
+socket for the one write of the line (`LocalSocket.setFileDescriptorsForSend`, cleared after it); clients read
+with `recvmsg` (`MSG_CMSG_CLOEXEC`) and keep the files in order until a line takes them, as Android does.
 
 ## Messages
 
@@ -142,6 +145,8 @@ Sent after hello and whenever one changes: the Settings portal's `org.freedeskto
 | `portal.print` | `title`, `fd` 0, `fds` 1: the PDF | Android's print dialog | none (1 when nothing was printed) |
 | `portal.access` | `app_id`, `title`, `subtitle`, `body`, `grant_label`, `deny_label` | a dialog; empty labels are Android's | none (0 granted, 1 denied) |
 | `portal.inhibit` | `idle`, `suspend`, `app_id`, `reason` | a wake lock: the screen stays on for `idle`, the device awake for `suspend` only | no answer |
+| `portal.screencast_start` | `app_id`, `display` (0; another display is refused) | a dialog; on yes, display 0 mirrored for the container (see "The cast socket") | none; `width`, `height` and the cast socket (`fds` 1) when 0 |
+| `portal.screencast_stop` | the `id` of the start | ends that cast; a dialog still open for it starts nothing | no answer |
 | `portal.uninhibit` | the `id` of the inhibit | releases it | no answer |
 
 `home` is the caller's `$HOME`, `/home/<user>`; anything else is refused. Paths are absolute, inside the
@@ -152,6 +157,42 @@ it still holds again after the next hello.
 
 `{"type":"portal.response","id":4,"response":0,"paths":["/home/ana/Download/a.pdf"]}`: `response` is the
 portal's (0 done, 1 cancelled by the person, 2 failed).
+
+A started screen cast: `{"type":"portal.response","id":9,"response":0,"paths":[],"width":1920,"height":1080,"fds":1}`.
+The cast runs until its socket closes on either side, `portal.screencast_stop`, or the end of the connection
+(Android stops every cast of the connection). A connection runs 4 casts at most.
+
+### The cast socket
+
+One `SOCK_SEQPACKET` socketpair per screen cast (`ScreenCastSession`, `native/android/screencast.cc`); its other
+end goes to pc-portal, which hands it to the bundle's `pc-screencast` (`x11/pc-screencast/cast_socket.h`). Every
+message is one packet of 80 bytes, little endian:
+
+```c
+struct Message {
+    uint32_t type;        // 1 buffer, 2 frame (Android to client); 3 release (client to Android); 4 clear (Android)
+    uint32_t slot;        // a buffer of Android's pool; never reused within a cast
+    uint32_t width, height;
+    uint32_t format;      // DRM fourcc (XBGR8888 for Android's RGBX_8888)
+    uint32_t planes;      // buffer: one fd per plane rides on the packet (SCM_RIGHTS)
+    uint64_t modifier;    // DRM format modifier (LINEAR = 0)
+    uint32_t strides[4], offsets[4];
+    uint64_t sequence;    // frame: counts the frames
+    uint64_t time_ns;     // frame: CLOCK_MONOTONIC
+};
+```
+
+- `buffer`: once per buffer of the ImageReader's pool, the first time a frame is in it: minigbm's handle of the
+  `AHardwareBuffer` (`cros_gralloc_handle`: the plane fds, strides, offsets, DRM format and modifier).
+- `frame`: the slot holds the newest frame; Android waited for its fence (`Image.getFence`) first. Android keeps
+  the image open, so nothing draws into the slot, until the client answers `release` with that slot.
+- `release`: the client is done with the slot (its consumer gave the PipeWire buffer back, or the frame was
+  copied or dropped).
+- `clear`: the display changed size; every slot is forgotten (Android does not wait for their releases) and
+  new `buffer` messages follow with the new size.
+
+Android ends the cast by shutting the socket down (the notification's Stop, `portal.screencast_stop`, the end of
+the bridge connection); pc-screencast then ends, and pc-portal tells the app that the session closed.
 
 ## Service `a11y`
 
