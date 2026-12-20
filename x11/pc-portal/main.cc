@@ -1,13 +1,16 @@
-// pc-portal's loop: the session bus and the bridge in one poll, waking to connect again. pc-containerd
+// pc-portal's loop: the session bus, the bridge and the ScreenCast producers' output in one poll, waking to
+// connect again. pc-containerd
 // starts it with the session (D-Bus may start it first, through the bundle's service file); it waits for
 // the bus, and for Android whenever it is not there.
 #include <poll.h>
+#include <signal.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #include "portal.h"
 
@@ -40,6 +43,8 @@ int msUntilBusTimeout(sd_bus* bus) {
 }  // namespace
 
 int main() {
+    // The ScreenCast producers (pc-screencast) are reaped by the kernel: no zombie when one ends.
+    signal(SIGCHLD, SIG_IGN);
     sd_bus* bus = openBus();
     if (!bus) {
         std::fprintf(stderr, "pc-portal: no session bus\n");
@@ -63,10 +68,13 @@ int main() {
         }
         portal.keepBridge();
         portal.tidy();
-        pollfd fds[2] = {{sd_bus_get_fd(bus), short(sd_bus_get_events(bus)), 0}, {portal.bridgeFd(), POLLIN, 0}};
+        std::vector<pollfd> fds = {{sd_bus_get_fd(bus), short(sd_bus_get_events(bus)), 0}, {portal.bridgeFd(), POLLIN, 0}};
+        for (int fd : portal.watchedFds()) fds.push_back({fd, POLLIN, 0});
         int timeoutMs = sooner(portal.msUntilWork(), msUntilBusTimeout(bus));
-        if (poll(fds, 2, timeoutMs) < 0 && errno != EINTR) break;
+        if (poll(fds.data(), nfds_t(fds.size()), timeoutMs) < 0 && errno != EINTR) break;
         if (fds[1].revents) portal.onBridgeEvents(fds[1].revents);
+        for (size_t i = 2; i < fds.size(); i++)
+            if (fds[i].revents) portal.onWatchedEvents(fds[i].fd, fds[i].revents);
     }
     sd_bus_flush_close_unref(bus);
     return 1;

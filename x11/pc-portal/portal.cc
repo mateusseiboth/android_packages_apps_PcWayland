@@ -29,8 +29,9 @@ Portal::~Portal() {
 // pc-portal that has it already (D-Bus activation and the session racing) keeps it.
 int Portal::start() {
     using Adder = int (*)(Portal&);
-    static const Adder kInterfaces[] = {addAccess, addAppChooser, addFileChooser, addInhibit,
-                                        addNotification, addPrint, addScreenshot, addSettings};
+    static const Adder kInterfaces[] = {addAccess,       addAppChooser, addFileChooser, addInhibit,
+                                        addNotification, addPrint,      addScreenCast,  addScreenshot,
+                                        addSettings};
     for (Adder add : kInterfaces) {
         int r = add(*this);
         if (r < 0) return r;
@@ -65,8 +66,20 @@ int Portal::ask(sd_bus_message* call, const char* handle, uint64_t id, const Jso
                 int fd) {
     std::vector<int> fds;
     if (fd >= 0) fds.push_back(fd);
+    return send(call, handle, id, line, {nullptr, handle, std::move(writer), 0, nullptr}, fds);
+}
+
+int Portal::askThen(sd_bus_message* call, const char* handle, uint64_t id, const JsonObject& line,
+                    AnswerHandler then) {
+    return send(call, handle, id, line, {nullptr, handle, nullptr, 0, std::move(then)}, {});
+}
+
+int Portal::send(sd_bus_message* call, const char* handle, uint64_t id, const JsonObject& line, Pending pending,
+                 const std::vector<int>& fds) {
     if (!isAndroidReady() || !bridge_.send(line.line(), fds)) return replyNow(call, kResponseFailed);
-    pending_[id] = {sd_bus_message_ref(call), handle, std::move(writer), bridge_.connection()};
+    pending.call = sd_bus_message_ref(call);
+    pending.connection = bridge_.connection();
+    pending_[id] = std::move(pending);
     // A request object that cannot be served only loses Close: the answer still comes.
     exportRequest(handle, [this, id] { finish(id, kResponseCancelled, {}); });
     return 1;
@@ -102,7 +115,11 @@ void Portal::finish(uint64_t id, uint32_t response, const Fields& answer) {
     if (found == pending_.end()) return;
     Pending pending = std::move(found->second);
     pending_.erase(found);
-    replyNow(pending.call, response, pending.writer, answer);
+    AnswerHandler then = pending.then ? pending.then
+                                      : AnswerHandler([&pending](sd_bus_message* call, uint32_t r, const Fields& a) {
+                                            replyNow(call, r, pending.writer, a);
+                                        });
+    then(pending.call, response, answer);
     sd_bus_message_unref(pending.call);
     auto handle = handles_.find(pending.handle);
     if (handle != handles_.end()) handle->second.isClosed = true;
@@ -139,6 +156,20 @@ void Portal::failStale() {
 void Portal::keepBridge() {
     bridge_.keepConnected(helloLine());
     failStale();
+}
+
+std::vector<int> Portal::watchedFds() const {
+    std::vector<int> fds;
+    for (const auto& [fd, handler] : watched_) fds.push_back(fd);
+    return fds;
+}
+
+// The handler may unwatch its own fd (or another): it runs from a copy.
+void Portal::onWatchedEvents(int fd, short revents) {
+    auto found = watched_.find(fd);
+    if (found == watched_.end()) return;
+    FdHandler handler = found->second;
+    handler(revents);
 }
 
 void Portal::tidy() {

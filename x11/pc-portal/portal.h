@@ -1,7 +1,7 @@
 // pc-portal: the container session's xdg-desktop-portal backend (org.freedesktop.impl.portal.desktop.capivaos
 // on the session bus), chosen by the distro's xdg-desktop-portal through the bundle's capivaos.portal and
 // capivaos-portals.conf (XDG_DESKTOP_PORTAL_DIR). What needs Android (the document picker, screenshots,
-// printing, keeping the screen on, its look) goes over PcWayland's bridge, service "portal"
+// screen casts, printing, keeping the screen on, its look) goes over PcWayland's bridge, service "portal"
 // (packages/apps/PcWayland/BRIDGE.md); notifications go to pc-notifications, links to xdg-open.
 // pc-containerd starts it with the session (piece "portal").
 #pragma once
@@ -35,7 +35,10 @@ constexpr uint32_t kResponseFailed = 2;
 
 // Writes a request's results (the reply's a{sv} entries) from Android's answer.
 using ResultsWriter = std::function<int(sd_bus_message* reply, const Fields& answer)>;
+// Takes Android's answer to `call` and replies to it, then or later (sd_bus_message_ref to keep it).
+using AnswerHandler = std::function<void(sd_bus_message* call, uint32_t response, const Fields& answer)>;
 using AndroidHandler = std::function<void(const Fields& fields)>;
+using FdHandler = std::function<void(short revents)>;
 
 std::string textOf(const Fields& fields, const char* key);
 
@@ -62,12 +65,21 @@ public:
     // org.freedesktop.impl.portal.Request meanwhile; its Close answers 1.
     int ask(sd_bus_message* call, const char* handle, uint64_t id, const JsonObject& line, ResultsWriter writer,
             int fd = -1);
+    // The same, with Android's answer handed to `then` instead of replying with it at once.
+    int askThen(sd_bus_message* call, const char* handle, uint64_t id, const JsonObject& line, AnswerHandler then);
+    // While an AnswerHandler runs: the answer's file `index`, now the caller's; -1 when there is none.
+    int takeAnswerFd(size_t index) { return bridge_.takeLineFd(index); }
     // A line Android needs no answer to; false when it is not there.
     bool tell(const std::string& line);
     // Serves org.freedesktop.impl.portal.Request (or another interface whose only method is Close, as
     // Session) at `handle` until its Close, which runs `onClose`.
     int exportRequest(const char* handle, std::function<void()> onClose,
                       const char* interface = "org.freedesktop.impl.portal.Request");
+    // Runs the handle's onClose once (as its Close would) and drops the object in tidy().
+    void closeHandle(const std::string& handle);
+    // More fds for the main loop's poll, each with what to do on its events.
+    void watch(int fd, FdHandler handler) { watched_[fd] = std::move(handler); }
+    void unwatch(int fd) { watched_.erase(fd); }
     static int replyNow(sd_bus_message* call, uint32_t response, const ResultsWriter& writer = nullptr,
                         const Fields& answer = {});
 
@@ -77,6 +89,8 @@ public:
     int msUntilWork() const { return bridge_.msUntilRetry(); }
     int bridgeFd() const { return bridge_.fd(); }
     void onBridgeEvents(short revents) { bridge_.onEvents(revents); }
+    std::vector<int> watchedFds() const;
+    void onWatchedEvents(int fd, short revents);
 
 private:
     struct Pending {
@@ -84,6 +98,7 @@ private:
         std::string handle;
         ResultsWriter writer;
         uint64_t connection;
+        AnswerHandler then;
     };
     struct Handle {
         sd_bus_slot* slot = nullptr;
@@ -97,7 +112,8 @@ private:
     void onResponse(const Fields& fields);
     void finish(uint64_t id, uint32_t response, const Fields& answer);
     void failStale();
-    void closeHandle(const std::string& handle);
+    int send(sd_bus_message* call, const char* handle, uint64_t id, const JsonObject& line, Pending pending,
+             const std::vector<int>& fds);
 
     sd_bus* bus_;
     std::vector<sd_bus_slot*> slots_;
@@ -108,6 +124,7 @@ private:
     std::vector<std::function<void()>> readyHandlers_;
     std::map<uint64_t, Pending> pending_;
     std::map<std::string, Handle> handles_;
+    std::map<int, FdHandler> watched_;
 };
 
 // Each interface of the backend; the order is the portal file's.
@@ -117,6 +134,7 @@ int addFileChooser(Portal& portal);
 int addInhibit(Portal& portal);
 int addNotification(Portal& portal);
 int addPrint(Portal& portal);
+int addScreenCast(Portal& portal);
 int addScreenshot(Portal& portal);
 int addSettings(Portal& portal);
 
