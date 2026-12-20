@@ -34,6 +34,9 @@
 
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_FRAME_BUFFER" />
+    <!-- A Linux app's screen cast (ScreenCastSession) mirrors the display into a VirtualDisplay of its own
+         (VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR); a system uid of a user other than 0 needs this for it. -->
+    <uses-permission android:name="android.permission.CAPTURE_VIDEO_OUTPUT" />
 
     <!-- SystemUI shows the containers' tray icons through TrayService. -->
     <permission
@@ -566,6 +569,11 @@
         <!-- A click, a button or a dismissal of a Linux notification (LinuxNotifications' PendingIntents). -->
         <receiver
             android:name=".NotificationActionReceiver"
+            android:exported="false" />
+
+        <!-- The Stop button of a screen cast's notification (ScreenCastSession). -->
+        <receiver
+            android:name=".ScreenCastStopReceiver"
             android:exported="false" />
     </application>
 </manifest>

@@ -34,7 +34,8 @@ class DisplaySync(private val context: Context) : DisplayManager.DisplayListener
     // The whole set every time: a topology change moves displays that did not change themselves.
     private fun pushAll() {
         val places = manager.displayTopology?.absoluteBounds
-        val displays = manager.displays.filter { it.state != Display.STATE_OFF }
+        // A screen cast's mirror (ScreenCastSession) is ours too, but it is not a place for windows.
+        val displays = manager.displays.filter { it.state != Display.STATE_OFF && !ScreenCastSession.isMirror(it) }
         displays.forEach { display ->
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")

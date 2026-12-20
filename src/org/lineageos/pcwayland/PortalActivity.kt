@@ -22,8 +22,8 @@ import kotlin.reflect.KClass
 
 /**
  * What a Linux app asked through the portal and the person answers in Android ([LinuxPortal]): the document
- * picker (open files or a folder, save a file), a permission question, or Android's print dialog for a PDF.
- * No window of its own; it ends once answered.
+ * picker (open files or a folder, save a file), a permission question, sharing the screen, or Android's print
+ * dialog for a PDF. No window of its own; it ends once answered.
  */
 class PortalActivity : Activity() {
     private val portal get() = (application as WaylandApp).portal
@@ -34,6 +34,7 @@ class PortalActivity : Activity() {
         PortalRequest.OpenFiles::class to { pick(openIntentOf(it.request as PortalRequest.OpenFiles)) },
         PortalRequest.SaveFile::class to { pick(saveIntentOf(it.request as PortalRequest.SaveFile)) },
         PortalRequest.Access::class to { ask(it.request as PortalRequest.Access) },
+        PortalRequest.ScreenCastStart::class to ::askToShare,
         PortalRequest.Print::class to { print(it.request as PortalRequest.Print, it.printFile) },
     )
 
@@ -104,6 +105,17 @@ class PortalActivity : Activity() {
             .setMessage(listOf(request.subtitle, request.body).filter { it.isNotBlank() }.joinToString("\n\n"))
             .setPositiveButton(request.grantLabel.ifEmpty { getString(R.string.portal_access_grant) }) { _, _ -> answer(true) }
             .setNegativeButton(request.denyLabel.ifEmpty { getString(R.string.portal_access_deny) }) { _, _ -> answer(false) }
+            .setOnDismissListener { finish() }
+            .show()
+    }
+
+    private fun askToShare(waiting: LinuxPortal.Waiting) {
+        val request = waiting.request as PortalRequest.ScreenCastStart
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.screencast_title, request.appId.ifEmpty { waiting.peer.container }))
+            .setMessage(R.string.screencast_message)
+            .setPositiveButton(R.string.screencast_share) { _, _ -> answer(true) }
+            .setNegativeButton(R.string.portal_access_deny) { _, _ -> answer(false) }
             .setOnDismissListener { finish() }
             .show()
     }

@@ -38,6 +38,14 @@
     <string name="portal_print_job">Linux document</string>
     <string name="portal_access_grant">Allow</string>
     <string name="portal_access_deny">Deny</string>
+    <string name="screencast_title">Share the screen with %1$s?</string>
+    <string name="screencast_message">It can see everything on the screen until you stop sharing from the notification.</string>
+    <string name="screencast_share">Share</string>
+    <string name="screencast_channel">Screen sharing</string>
+    <string name="screencast_sharing">Sharing the screen with %1$s</string>
+    <string name="screencast_sharing_text">Tap Stop to stop sharing.</string>
+    <string name="screencast_stop">Stop</string>
+    <string name="screencast_failed">Could not share the screen. Try again.</string>
     <string name="drag_default_label">Item</string>
     <string name="not_responding_title">%1$s is not responding</string>
     <string name="not_responding_close">Close app</string>

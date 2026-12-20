@@ -33,8 +33,9 @@ import kotlin.reflect.KClass
 /**
  * The containers' xdg-desktop-portal backend in Android (the bridge's "portal" service, BRIDGE.md; pc-portal
  * in the containers): the document picker, permission questions and printing through [PortalActivity],
- * screenshots of the screen into the shared home, wake locks while a Linux app inhibits idle or suspend,
- * and Android's look for the Settings portal.
+ * screenshots of the screen into the shared home, screen casts ([ScreenCastSession], once the person agrees in
+ * [PortalActivity]), wake locks while a Linux app inhibits idle or suspend, and Android's look for the Settings
+ * portal.
  */
 class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
     /** A request the person answers in [PortalActivity]; [printFile] is the PDF of a print request. */
@@ -49,6 +50,7 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
     private val peers = ConcurrentHashMap.newKeySet<BridgePeer>()
     private val waiting = ConcurrentHashMap<String, Waiting>()
     private val wakeLocks = ConcurrentHashMap<Pair<BridgePeer, Long>, PowerManager.WakeLock>()
+    private val casts = ConcurrentHashMap<Pair<BridgePeer, Long>, ScreenCastSession>()
 
     @Volatile
     private var appearance: PortalAppearance? = null
@@ -63,6 +65,13 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
         },
         PortalRequest.Inhibit::class to { peer, request, _ -> inhibit(peer, request as PortalRequest.Inhibit) },
         PortalRequest.Uninhibit::class to { peer, request, _ -> wakeLocks.remove(peer to request.id)?.release() },
+        PortalRequest.ScreenCastStart::class to { peer, request, _ -> waitFor(Waiting(peer, request)) },
+        PortalRequest.ScreenCastStop::class to { peer, request, _ -> stopCast(peer, request.id) },
+    )
+
+    // What a "yes" in PortalActivity starts, by request kind; the others are answered with it at once.
+    private val grants: Map<KClass<out PortalRequest>, (Waiting) -> Unit> = mapOf(
+        PortalRequest.ScreenCastStart::class to { entry -> worker.execute { startCast(entry) } },
     )
 
     // Paths of what the picker gave, per request kind; an empty list when none is in the shared home.
@@ -80,10 +89,11 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
         peer.send(PortalReplies.settings(readAppearance()))
     }
 
-    // What the peer held goes with it: its wake locks, and the answers nobody waits for any more.
+    // What the peer held goes with it: its wake locks, its screen casts, and the answers nobody waits for any more.
     override fun onDisconnected(peer: BridgePeer) {
         peers.remove(peer)
         wakeLocks.keys.filter { it.first == peer }.forEach { wakeLocks.remove(it)?.release() }
+        casts.keys.filter { it.first == peer }.forEach { casts.remove(it)?.stop() }
         waiting.entries.removeIf { it.value.peer == peer }
     }
 
@@ -118,7 +128,35 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
     fun onAnswered(token: String, isDone: Boolean) {
         val entry = waiting.remove(token) ?: return
         entry.printFile?.delete()
+        grants[entry.request::class]?.takeIf { isDone }?.let { return it(entry) }
         answer(entry, responseOf(isDone, Portal.RESPONSE_CANCELLED))
+    }
+
+    /** The Stop of a screen cast's notification. */
+    fun stopCast(serial: Int) {
+        casts.values.filter { it.serial == serial }.forEach(ScreenCastSession::stop)
+    }
+
+    private fun stopCast(peer: BridgePeer, id: Long) {
+        casts.remove(peer to id)?.stop()
+        waiting.entries.removeIf { it.value.peer == peer && it.value.request.id == id }
+    }
+
+    // The mirror and its socket; the socket goes to pc-portal with the answer, for its pc-screencast. A peer that
+    // went away while the person answered gets nothing: the cast stops at once.
+    private fun startCast(entry: Waiting) {
+        val key = entry.peer to entry.request.id
+        val request = entry.request as PortalRequest.ScreenCastStart
+        if (casts.keys.count { it.first == entry.peer } >= Portal.MAX_CASTS) return answer(entry, Portal.RESPONSE_FAILED)
+        val session = ScreenCastSession(app, entry.peer.container, request.appId.ifEmpty { entry.peer.container }) { casts.remove(key, it) }
+        val started = session.start()
+        if (started == null) {
+            toast(R.string.screencast_failed)
+            return answer(entry, Portal.RESPONSE_FAILED)
+        }
+        casts[key] = session
+        if (entry.peer !in peers) session.stop()
+        entry.peer.send(PortalReplies.castStarted(request.id, started.width, started.height), listOf(started.socket))
     }
 
     private fun responseOf(isOk: Boolean, otherwise: Long) = Portal.RESPONSE_OK.takeIf { isOk } ?: otherwise

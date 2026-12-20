@@ -38,6 +38,14 @@
     <string name="portal_print_job">Documento do Linux</string>
     <string name="portal_access_grant">Permitir</string>
     <string name="portal_access_deny">Negar</string>
+    <string name="screencast_title">Compartilhar a tela com %1$s?</string>
+    <string name="screencast_message">O app vê tudo o que aparece na tela até você parar o compartilhamento na notificação.</string>
+    <string name="screencast_share">Compartilhar</string>
+    <string name="screencast_channel">Compartilhamento de tela</string>
+    <string name="screencast_sharing">Compartilhando a tela com %1$s</string>
+    <string name="screencast_sharing_text">Toque em Parar para encerrar.</string>
+    <string name="screencast_stop">Parar</string>
+    <string name="screencast_failed">Não foi possível compartilhar a tela. Tente de novo.</string>
     <string name="drag_default_label">Item</string>
     <string name="not_responding_title">%1$s não está respondendo</string>
     <string name="not_responding_close">Fechar app</string>

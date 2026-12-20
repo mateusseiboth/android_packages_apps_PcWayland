@@ -17,6 +17,7 @@
 #include "android/compositor.h"
 #include "android/egl_formats.h"
 #include "android/presenter.h"
+#include "android/screencast.h"
 #include "core/keymap.h"
 #include "wl/activation.h"
 #include "wl/dnd.h"
@@ -737,5 +738,6 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     gCallbacks.keyMonitor = env->GetStaticMethodID(gClass, "onKeyMonitor", "([BZIIII)V");
     gCallbacks.inputPanel = env->GetStaticMethodID(gClass, "onInputPanel", "(IZ)V");
     if (env->RegisterNatives(gClass, kMethods, jint(sizeof kMethods / sizeof kMethods[0])) != 0) return JNI_ERR;
+    if (!registerScreenCast(env)) ALOGW("screen cast: ScreenCastNative not registered");
     return JNI_VERSION_1_6;
 }

@@ -38,6 +38,14 @@
     <string name="portal_print_job">Linux 文档</string>
     <string name="portal_access_grant">允许</string>
     <string name="portal_access_deny">拒绝</string>
+    <string name="screencast_title">要与 %1$s 共享屏幕吗？</string>
+    <string name="screencast_message">在您从通知中停止共享之前，它可以看到屏幕上的所有内容。</string>
+    <string name="screencast_share">共享</string>
+    <string name="screencast_channel">屏幕共享</string>
+    <string name="screencast_sharing">正在与 %1$s 共享屏幕</string>
+    <string name="screencast_sharing_text">点按“停止”即可结束共享。</string>
+    <string name="screencast_stop">停止</string>
+    <string name="screencast_failed">无法共享屏幕，请重试。</string>
     <string name="drag_default_label">项目</string>
     <string name="not_responding_title">%1$s 无响应</string>
     <string name="not_responding_close">关闭应用</string>

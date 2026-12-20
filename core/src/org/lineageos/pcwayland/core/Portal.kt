@@ -2,8 +2,8 @@ package org.lineageos.pcwayland.core
 
 /**
  * The bridge's "portal" service (BRIDGE.md): x11/pc-portal, the containers' xdg-desktop-portal backend, asks
- * Android for what needs it (the document picker, a screenshot, printing, keeping the screen on) and
- * Android answers each request by its id.
+ * Android for what needs it (the document picker, a screenshot, a screen cast, printing, keeping the screen on)
+ * and Android answers each request by its id.
  */
 object Portal {
     const val SERVICE = "portal"
@@ -15,6 +15,12 @@ object Portal {
 
     /** Inhibitions a connection may hold at once. */
     const val MAX_INHIBITIONS = 32
+
+    /** The only display a screen cast shows for now (Display.DEFAULT_DISPLAY). */
+    const val CAST_DISPLAY = 0
+
+    /** Screen casts a connection may run at once. */
+    const val MAX_CASTS = 4
 }
 
 /** What a container's pc-portal asked for; [id] is pc-portal's, unique on its connection. */
@@ -46,6 +52,15 @@ sealed interface PortalRequest {
 
     data class Uninhibit(override val id: Long) : PortalRequest
 
+    /**
+     * The whole of [display], for a Linux app's screen cast (ScreenCast's Start), once the person agrees. [appId] is
+     * the app's, as xdg-desktop-portal knows it (often empty outside Flatpak).
+     */
+    data class ScreenCastStart(override val id: Long, val appId: String, val display: Int) : PortalRequest
+
+    /** The cast that [ScreenCastStart] of the same id started is over (the portal session closed). */
+    data class ScreenCastStop(override val id: Long) : PortalRequest
+
     /** A permission question of xdg-desktop-portal, in the Linux side's words; empty labels take Android's. */
     data class Access(
         override val id: Long,
@@ -59,6 +74,7 @@ sealed interface PortalRequest {
     companion object {
         private const val MAX_TYPES = 32
         private const val MAX_TEXT_CHARS = 1000
+        private const val MAX_APP_ID_CHARS = 255
         private val HOME = Regex("/home/[a-z_][a-z0-9_.-]{0,31}|" + Regex.escape(OpenWith.ANDROID_STORAGE))
         private val MIME = Regex("[a-z0-9.+*-]+/[a-z0-9.+*-]+")
         private val ANY_FILE = listOf("*/*")
@@ -74,6 +90,11 @@ sealed interface PortalRequest {
             "print" to { m, id -> Print(id, titleOf(m)) },
             "inhibit" to { m, id -> Inhibit(id, m.flag("idle"), m.flag("suspend")).takeIf { it.isIdle || it.isSuspend } },
             "uninhibit" to { _, id -> Uninhibit(id) },
+            "screencast_start" to { m, id ->
+                ScreenCastStart(id, textOf(m, "app_id").take(MAX_APP_ID_CHARS), (m.long("display") ?: 0L).toInt())
+                    .takeIf { it.display == Portal.CAST_DISPLAY }
+            },
+            "screencast_stop" to { _, id -> ScreenCastStop(id) },
             "access" to { m, id ->
                 Access(id, titleOf(m), textOf(m, "subtitle"), textOf(m, "body"), textOf(m, "deny_label"), textOf(m, "grant_label"))
             },
@@ -120,6 +141,15 @@ object PortalReplies {
     fun response(id: Long, response: Long, paths: List<String> = emptyList()) = BridgeMessage(
         "${Portal.SERVICE}.response",
         mapOf("id" to id, "response" to response, "paths" to paths),
+    )
+
+    /** A screen cast started: the mirror's size; the line carries the cast socket (BRIDGE.md, "The cast socket"). */
+    fun castStarted(id: Long, width: Int, height: Int) = BridgeMessage(
+        "${Portal.SERVICE}.response",
+        mapOf(
+            "id" to id, "response" to Portal.RESPONSE_OK, "paths" to emptyList<String>(),
+            "width" to width.toLong(), "height" to height.toLong(),
+        ),
     )
 
     fun settings(appearance: PortalAppearance) = BridgeMessage(
