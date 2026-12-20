@@ -666,6 +666,9 @@ missing file, 3 when the FIFO is missing, 4 when refused or nobody reads it for 
     Android's print dialog (`PrintManager`) chooses the printer, pages and copies. Only PDF is printed.
   - **Access**: xdg-desktop-portal's permission questions (a sandboxed app's screenshot, the camera, the
     background) in an Android dialog.
+  - The questions (Access, ScreenCast) are application overlays over the desktop: `PortalActivity` itself is a
+    transparent task outside the desk, and a Linux window opened at the same time (OBS's source properties) would
+    cover it.
   - **AppChooser**: without a dialog, the bundle's `capivaos-android.desktop` ("Android", `xdg-open`) when it is
     offered or nothing is, else the first app offered. With that entry `OpenURI` opens links and files in Android
     when no Linux app is the default, as `xdg-open` does.

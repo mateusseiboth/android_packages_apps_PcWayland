@@ -14,6 +14,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import org.lineageos.pcwayland.core.PortalRequest
 import java.io.File
@@ -29,6 +30,7 @@ class PortalActivity : Activity() {
     private val portal get() = (application as WaylandApp).portal
     private val token get() = intent.getStringExtra(EXTRA_TOKEN).orEmpty()
     private var isAnswered = false
+    private var question: AlertDialog? = null // an overlay: it goes with this activity by hand
 
     private val starters: Map<KClass<out PortalRequest>, (LinuxPortal.Waiting) -> Unit> = mapOf(
         PortalRequest.OpenFiles::class to { pick(openIntentOf(it.request as PortalRequest.OpenFiles)) },
@@ -59,6 +61,7 @@ class PortalActivity : Activity() {
     }
 
     override fun onDestroy() {
+        question?.dismiss()
         answer(false)
         super.onDestroy()
     }
@@ -106,7 +109,7 @@ class PortalActivity : Activity() {
             .setPositiveButton(request.grantLabel.ifEmpty { getString(R.string.portal_access_grant) }) { _, _ -> answer(true) }
             .setNegativeButton(request.denyLabel.ifEmpty { getString(R.string.portal_access_deny) }) { _, _ -> answer(false) }
             .setOnDismissListener { finish() }
-            .show()
+            .showOnTop()
     }
 
     private fun askToShare(waiting: LinuxPortal.Waiting) {
@@ -117,7 +120,19 @@ class PortalActivity : Activity() {
             .setPositiveButton(R.string.screencast_share) { _, _ -> answer(true) }
             .setNegativeButton(R.string.portal_access_deny) { _, _ -> answer(false) }
             .setOnDismissListener { finish() }
-            .show()
+            .showOnTop()
+    }
+
+    // The question is an application overlay, over every window of the desktop. This activity is a transparent
+    // task that the shell keeps fullscreen, out of the desk, and the desk comes back over it as soon as a Linux
+    // window opens or is raised there: OBS opens its source's properties while it asks to share the screen, and the
+    // question was hidden under them. An overlay stays over the desk and its new windows and takes the focus (a
+    // window without an activity is not held back by the focused app).
+    private fun AlertDialog.Builder.showOnTop() {
+        question = create().apply {
+            window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            show()
+        }
     }
 
     // The print dialog belongs to this activity: it ends when the print framework is done with the PDF.
