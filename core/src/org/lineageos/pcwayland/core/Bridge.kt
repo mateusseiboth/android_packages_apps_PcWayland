@@ -28,7 +28,7 @@ class BridgeMessage(val type: String, val fields: Map<String, Any?> = emptyMap()
     val verb get() = type.substringAfter('.', "")
 
     /** How many fds came with the line ("fds"), within [Bridge.MAX_FDS_PER_LINE]. */
-    val fdCount get() = long("fds")?.coerceIn(0L, Bridge.MAX_FDS_PER_LINE.toLong())?.toInt() ?: 0
+    val fdCount get() = long(FDS)?.coerceIn(0L, Bridge.MAX_FDS_PER_LINE.toLong())?.toInt() ?: 0
 
     fun string(key: String): String? = fields[key] as? String
 
@@ -42,7 +42,12 @@ class BridgeMessage(val type: String, val fields: Map<String, Any?> = emptyMap()
 
     fun encode(): String = Json.write(mapOf<String, Any?>("type" to type) + fields.filterKeys { it != "type" }) + "\n"
 
+    /** The same line, saying it carries [count] files ("fds"). */
+    fun withFds(count: Int) = BridgeMessage(type, fields + (FDS to count.toLong()))
+
     companion object {
+        private const val FDS = "fds"
+
         /** Null for a line that is not an object with a string "type". */
         fun parse(line: String): BridgeMessage? {
             @Suppress("UNCHECKED_CAST")

@@ -1,5 +1,6 @@
 package org.lineageos.pcwayland
 
+import android.os.ParcelFileDescriptor
 import org.lineageos.pcwayland.core.BridgeMessage
 import java.io.FileDescriptor
 
@@ -34,8 +35,8 @@ class BridgePeer(
     var services: Set<String> = emptySet()
         internal set
 
-    /** Queued for the peer's connection; dropped when it is gone. */
-    fun send(message: BridgeMessage) = connection.send(message)
+    /** Queued for the peer's connection with [fds] (closed once sent); dropped when it is gone. */
+    fun send(message: BridgeMessage, fds: List<ParcelFileDescriptor> = emptyList()) = connection.send(message, fds)
 
     override fun toString() = "$container (uid $uid, pid $pid)"
 }

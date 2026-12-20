@@ -1,6 +1,7 @@
 package org.lineageos.pcwayland
 
 import android.net.LocalSocket
+import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -17,7 +18,7 @@ import java.util.concurrent.Executors
 /**
  * One peer's connection: a thread reads its lines, and the files that came with them (SCM_RIGHTS, taken
  * in order by the lines that count them, "fds"); one more thread writes, so a peer that stops reading
- * never stalls the caller.
+ * never stalls the caller. Lines to the peer may carry files too.
  */
 class BridgeConnection(
     private val socket: LocalSocket,
@@ -33,21 +34,31 @@ class BridgeConnection(
         Thread(::run, "bridge-$name").start()
     }
 
-    fun send(message: BridgeMessage) {
-        if (!isOpen) return
-        val bytes = message.encode().toByteArray(Charsets.UTF_8)
-        if (bytes.size > Bridge.MAX_LINE_BYTES) {
+    /**
+     * Queued; [fds] (at most [Bridge.MAX_FDS_PER_LINE]) go as SCM_RIGHTS with the line's first bytes and are
+     * closed once written, or at once when the line cannot be sent.
+     */
+    fun send(message: BridgeMessage, fds: List<ParcelFileDescriptor> = emptyList()) {
+        if (!isOpen) return fds.forEach(::closeQuietly)
+        val line = if (fds.isEmpty()) message else message.withFds(fds.size)
+        val bytes = line.encode().toByteArray(Charsets.UTF_8)
+        if (bytes.size > Bridge.MAX_LINE_BYTES || fds.size > Bridge.MAX_FDS_PER_LINE) {
             Log.w(TAG, "bridge: ${message.type} too long, not sent")
-            return
+            return fds.forEach(::closeQuietly)
         }
-        runCatching {
-            writer.execute {
-                try {
-                    socket.outputStream.write(bytes)
-                } catch (e: IOException) {
-                    close()
-                }
-            }
+        runCatching { writer.execute { write(bytes, fds) } }.onFailure { fds.forEach(::closeQuietly) }
+    }
+
+    // LocalSocket sends its files with every write until they are set again: they are cleared after this one.
+    private fun write(bytes: ByteArray, fds: List<ParcelFileDescriptor>) {
+        try {
+            if (fds.isNotEmpty()) socket.setFileDescriptorsForSend(fds.map { it.fileDescriptor }.toTypedArray())
+            socket.outputStream.write(bytes)
+        } catch (e: IOException) {
+            close()
+        } finally {
+            if (fds.isNotEmpty()) socket.setFileDescriptorsForSend(null)
+            fds.forEach(::closeQuietly)
         }
     }
 
@@ -115,6 +126,10 @@ class BridgeConnection(
 
     private fun closeQuietly(fd: FileDescriptor) {
         runCatching { Os.close(fd) }
+    }
+
+    private fun closeQuietly(fd: ParcelFileDescriptor) {
+        runCatching { fd.close() }
     }
 
     private companion object {
