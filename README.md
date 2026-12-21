@@ -67,7 +67,10 @@ Linux screen reader (Orca) can run in a container.
 2. The first buffer after the ack maps the toplevel. Only now does Android hear of it
    (`NativeCompositor.onWindowMapped`): `WindowHub` starts a `WindowActivity` in a new task
    (`NEW_TASK | MULTIPLE_TASK | NEW_DOCUMENT`, `documentLaunchMode="always"`) with launch bounds of the
-   client's size times the density, centered, plus Android's caption above it. A toplevel that had no
+   client's size times the density, centered in the display's work area (without the status bar and the taskbar,
+   so every edge and its resize handle can be reached), plus Android's caption above it. The `configure_bounds` a
+   client gets is that work area too, in logical units (`DisplaySync` sends it with each display), so a client
+   that picks its own size (Chromium takes the bounds less a margin) fits in it. A toplevel that had no
    decoration object when it was first mapped, or had asked for client-side, draws its own title bar (GTK4
    and libadwaita never bind `zxdg_decoration_manager_v1`): it is *self-decorated*
    (`WindowInfo.isSelfDecorated`), so its own buttons are the only ones, and gets a
@@ -189,7 +192,9 @@ Key events send the kernel's scan code (evdev); the xkb keymap is built from And
 (`native/core/keymap.cc`: four levels per key from `KeyCharacterMap`, a fixed table for keys that type
 nothing) and compiled with the tree's libxkbcommon. Key repeats are the client's (`repeat_info`), with Android's
 delay and rate (Settings > Keyboard: `key_repeat_timeout`, `key_repeat_delay`, `key_repeat_enabled`) as they are
-when the compositor starts; a change reaches the apps at the next login.
+when the compositor starts; a change reaches the apps at the next login. Android's system keys never reach the
+apps, and neither does Print Screen: Android takes it for its screenshot only when the focused window leaves it
+unhandled (`KeyGestureController`'s last stage), so `WindowActivity` leaves it to Android.
 A locked pointer (`zwp_locked_pointer_v1`) becomes Android pointer capture and relative motion, and gets no absolute
 motion while locked. The hover exit Android sends when capture starts (the mouse reset) is not a pointer leave.
 Android also ends the hover before a touchpad's two-finger scroll or pinch and starts it again after, with the pointer
@@ -436,9 +441,14 @@ motion, leave, drop, `wl_data_offer.accept`, `set_actions`, `finish`, and the so
 
 - **Android to Linux.** Every Linux window listens (`LinuxDragTarget`). Where the drag is goes to the compositor,
   which finds the surface under it and gives its client an offer: text (`text/plain;charset=utf-8` and the
-  usual aliases) and, for files or `text/uri-list`, `text/uri-list`. Android hands the data over only at the drop:
-  text as it is, files as paths in the shared home (as the clipboard does), and the compositor serves them to the
-  app's `receive`. The action is the first of copy, move, ask that both sides allow (the app's preferred one first).
+  usual aliases) and, for files or `text/uri-list`, `text/uri-list`. A drag that lends its URIs
+  (`DRAG_FLAG_GLOBAL_URI_READ`, read from `ACTION_DRAG_STARTED`: Files, DocumentsUI) carries files whatever their
+  type says (a `.txt` is `text/plain`), so `text/uri-list` comes first and the text is the files' paths. Android
+  hands the data over only at the drop: text as it is, files as paths in the shared home (as the clipboard does),
+  and the compositor serves them to the app's `receive`. A `receive` made before the drop (Chromium and Electron
+  read the data as soon as the drag enters) keeps its pipe open until the drop fills it; leaving the window or
+  ending the drag elsewhere closes it empty. The action is the first of copy, move, ask that both sides allow (the
+  app's preferred one first).
 - **Linux to Android and Linux.** `start_drag` makes the compositor read the text and the file list from the app
   (as the clipboard does) and ask Android for a global drag, with a small tag under the pointer. The mouse button
   then belongs to Android: the app sees it released and the pointer gone. Over another Linux window the drag
@@ -829,6 +839,13 @@ Clean places to add them:
   self-decorated is decided when it is first mapped; a client that drops its decoration object later
   keeps Android's caption. A maximized window is one whose bounds equal the display without its bars
   as the app computes them.
+- A self-decorated window's own resize border (Chromium's and GTK's, drawn outside the window geometry in
+  the shadow) is outside the task and gets no input: such a window is resized by the shell's edge handles, which
+  every freeform window has, or by the border the app draws inside its geometry.
+- Drag and drop into X11 apps: xwayland-satellite has no drag and drop (no XDND), so an Android drag shows X11
+  windows nothing; Wayland apps take it.
+- The work area sent to the clients (`configure_bounds`) is read when a display is added or changes; a taskbar
+  that appears or goes later is not followed until the next display change.
 - Only one output (the default display); a window that moves to another display keeps its scale.
 - Audio: the stream formats are fixed (playback S16LE, 48 kHz, stereo; microphone S16LE, 48 kHz, mono). The
   microphone starts up to 100 ms after an app begins to capture (its first samples are silence) and keeps

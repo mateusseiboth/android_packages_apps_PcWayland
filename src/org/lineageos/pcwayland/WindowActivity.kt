@@ -240,9 +240,10 @@ open class WindowActivity : Activity() {
         NativeCompositor.nativeStates(window, isMaximized, isFullscreen, isStopped)
     }
 
-    // Key repeats come from the client (wl_keyboard.repeat_info); system keys stay with Android.
+    // Key repeats come from the client (wl_keyboard.repeat_info); system keys stay with Android, and so do the
+    // keys Android acts on only when the focused window leaves them unhandled (ANDROID_KEYS).
     private fun sendKey(event: KeyEvent, isPressed: Boolean): Boolean {
-        if (event.isSystem || window == 0) return false
+        if (event.isSystem || event.keyCode in ANDROID_KEYS || window == 0) return false
         val keyName = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
         val code = KeymapTable.evdevCodeOf(event.scanCode, keyName, (application as WaylandApp).keyboards.layout) ?: return false
         if (isPressed && event.repeatCount > 0) return true
@@ -252,5 +253,9 @@ open class WindowActivity : Activity() {
 
     companion object {
         const val EXTRA_WINDOW = "org.lineageos.pcwayland.extra.WINDOW"
+
+        // Print Screen is Android's screenshot: KeyGestureController takes it after the app (its unhandled
+        // stage), so a Linux window that passed it on to its client left the screenshot key dead (#476).
+        private val ANDROID_KEYS = setOf(KeyEvent.KEYCODE_SYSRQ)
     }
 }

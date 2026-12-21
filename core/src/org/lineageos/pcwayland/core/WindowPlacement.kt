@@ -12,14 +12,23 @@ object WindowPlacement {
      * Centered on the display at the client's logical size times the density, the caption above the
      * content; a client that names no size gets two thirds of the display.
      */
-    fun launchBounds(width: Int, height: Int, density: Double, displayWidth: Int, displayHeight: Int, captionPx: Int): Bounds {
+    fun launchBounds(width: Int, height: Int, density: Double, displayWidth: Int, displayHeight: Int, captionPx: Int): Bounds =
+        launchBoundsIn(width, height, density, Bounds(0, 0, displayWidth, displayHeight), captionPx)
+
+    /**
+     * [launchBounds] inside [area] (display pixels): the display without its status bar and taskbar, so no edge
+     * of a new window, nor the resize handle on it, starts under a bar.
+     */
+    fun launchBoundsIn(width: Int, height: Int, density: Double, area: Bounds, captionPx: Int): Bounds {
+        val areaWidth = max(1, area.right - area.left)
+        val areaHeight = max(1, area.bottom - area.top)
         val wanted = width > 0 && height > 0
-        val w = if (wanted) (width * density).roundToInt() else displayWidth * 2 / 3
-        val h = if (wanted) (height * density).roundToInt() + captionPx else displayHeight * 2 / 3
-        val shownW = min(w, displayWidth)
-        val shownH = min(h, displayHeight)
-        val left = (displayWidth - shownW) / 2
-        val top = (displayHeight - shownH) / 2
+        val w = if (wanted) (width * density).roundToInt() else areaWidth * 2 / 3
+        val h = if (wanted) (height * density).roundToInt() + captionPx else areaHeight * 2 / 3
+        val shownW = min(w, areaWidth)
+        val shownH = min(h, areaHeight)
+        val left = area.left + (areaWidth - shownW) / 2
+        val top = area.top + (areaHeight - shownH) / 2
         return Bounds(left, top, left + shownW, top + shownH)
     }
 

@@ -6,6 +6,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.Display
+import android.view.WindowManager
+import org.lineageos.pcwayland.core.Bounds
 import kotlin.math.roundToInt
 
 /**
@@ -41,9 +43,11 @@ class DisplaySync(private val context: Context) : DisplayManager.DisplayListener
             @Suppress("DEPRECATION")
             display.getRealMetrics(metrics)
             val place = places?.get(display.displayId)
+            val work = workAreaOf(display)
             NativeCompositor.nativeSetDisplay(
                 display.displayId, metrics.widthPixels, metrics.heightPixels, metrics.density,
                 (display.refreshRate * 1000).roundToInt(), place?.left?.roundToInt() ?: 0, place?.top?.roundToInt() ?: 0,
+                work?.let { it.right - it.left } ?: 0, work?.let { it.bottom - it.top } ?: 0,
             )
         }
         val present = displays.map { it.displayId }.toSet()
@@ -51,4 +55,9 @@ class DisplaySync(private val context: Context) : DisplayManager.DisplayListener
         known.clear()
         known.addAll(present)
     }
+
+    // The display without its bars, what a client sizing its own window must fit in; null when it cannot be read.
+    private fun workAreaOf(display: Display): Bounds? = runCatching {
+        TaskBounds.workAreaOf(context.createDisplayContext(display).getSystemService(WindowManager::class.java).maximumWindowMetrics)
+    }.getOrNull()
 }

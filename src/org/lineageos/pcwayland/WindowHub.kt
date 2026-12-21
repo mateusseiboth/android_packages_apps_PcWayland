@@ -278,8 +278,8 @@ class WindowHub(private val context: Context) : NativeCompositor.Listener {
             .setIdentifier(taskIdentifierOf(record))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         parent?.let { return openOver(it, intent, record, density, caption) }
-        val metrics = shown.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
-        val b = WindowPlacement.launchBounds(record.width, record.height, density, metrics.width(), metrics.height(), caption)
+        val area = TaskBounds.workAreaOf(shown.getSystemService(WindowManager::class.java).maximumWindowMetrics)
+        val b = WindowPlacement.launchBoundsIn(record.width, record.height, density, area, caption)
         val options = ActivityOptions.makeBasic().setLaunchBounds(rectOf(b))
         launchDisplay?.let(options::setLaunchDisplayId)
         context.startActivity(intent, options.toBundle())

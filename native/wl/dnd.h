@@ -6,7 +6,9 @@
 //     and read the data from the source; an Android app that takes the drop gets the text and file list read
 //     when the drag started (Scene::onDragStart);
 //   - an Android app's drag: the offer lists what the drag carries as text and files (text/uri-list), and the
-//     bytes arrive with the drop (onDrop), as Android hands them over only then.
+//     bytes arrive with the drop (onDrop), as Android hands them over only then. A receive that comes before
+//     the drop (Chromium and Electron read the data as soon as the drag enters) keeps its pipe open until the
+//     drop fills it; leaving the window or ending the drag elsewhere closes it empty.
 // Android reports where the drag is in window pixels; the surface under it is the target.
 #pragma once
 
@@ -83,6 +85,10 @@ private:
     uint32_t sourceActions() const;
     std::shared_ptr<const std::vector<uint8_t>> contentFor(const std::string& mime) const;
     void cancelSource();
+    void waitForDrop(Offer& offer, const char* mime, int fd);
+    void sendContent(const std::string& mime, int fd);
+    void sendWaiting();
+    void closeWaiting();
     void reset();
 
     Server& server_;
@@ -103,6 +109,14 @@ private:
     Surface* target_ = nullptr;
     std::vector<Offer*> offers_;      // one per wl_data_device of the target's client
     Content content_;                 // the bytes of an Android app's drag, once dropped
+
+    // A receive of an Android app's drag made before the drop: the client's pipe, filled at the drop.
+    struct WaitingReceive {
+        Offer* offer;
+        std::string mime;
+        int fd;
+    };
+    std::vector<WaitingReceive> waiting_;
 };
 
 }  // namespace pcwl

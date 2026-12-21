@@ -506,7 +506,7 @@ void nativeSetKeymap(JNIEnv* env, jclass, jintArray table) {
 
 // One Android display (its size, density, refresh rate and place in dp), added or changed; and gone.
 void nativeSetDisplay(JNIEnv*, jclass, jint id, jint widthPx, jint heightPx, jfloat density, jint refreshMilliHz,
-                      jint leftDp, jint topDp) {
+                      jint leftDp, jint topDp, jint workWidthPx, jint workHeightPx) {
     DisplayInfo info;
     info.id = DisplayId(id);
     info.widthPx = widthPx;
@@ -515,6 +515,8 @@ void nativeSetDisplay(JNIEnv*, jclass, jint id, jint widthPx, jint heightPx, jfl
     info.refreshMilliHz = refreshMilliHz;
     info.leftDp = leftDp;
     info.topDp = topDp;
+    info.workWidthPx = workWidthPx;
+    info.workHeightPx = workHeightPx;
     post([info](Server& server, Presenter&) { server.setDisplay(info); });
 }
 
@@ -685,7 +687,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeKey", "(IIZJ)V", reinterpret_cast<void*>(nativeKey)},
     {"nativeSetKeymap", "([I)V", reinterpret_cast<void*>(nativeSetKeymap)},
     {"nativeSetDensity", "(F)V", reinterpret_cast<void*>(nativeSetDensity)},
-    {"nativeSetDisplay", "(IIIFIII)V", reinterpret_cast<void*>(nativeSetDisplay)},
+    {"nativeSetDisplay", "(IIIFIIIII)V", reinterpret_cast<void*>(nativeSetDisplay)},
     {"nativeRemoveDisplay", "(I)V", reinterpret_cast<void*>(nativeRemoveDisplay)},
     {"nativeSetWindowDisplay", "(II)V", reinterpret_cast<void*>(nativeSetWindowDisplay)},
     {"nativeTrayAction", "(III)V", reinterpret_cast<void*>(nativeTrayAction)},

@@ -34,6 +34,9 @@ struct DisplayInfo {
     int32_t refreshMilliHz = 60000;
     int32_t leftDp = 0;
     int32_t topDp = 0;
+    // The display without its status bar and taskbar, in pixels (0: not known, the whole display).
+    int32_t workWidthPx = 0;
+    int32_t workHeightPx = 0;
 };
 
 struct WindowInfo {
