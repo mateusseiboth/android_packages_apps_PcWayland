@@ -238,7 +238,10 @@ object NativeCompositor {
     @JvmStatic external fun nativeSetDensity(density: Float)
 
     /** One Android display, added or changed: pixels, density, refresh rate and where it sits among the others in dp. */
-    @JvmStatic external fun nativeSetDisplay(id: Int, widthPx: Int, heightPx: Int, density: Float, refreshMilliHz: Int, leftDp: Int, topDp: Int)
+    @JvmStatic external fun nativeSetDisplay(
+        id: Int, widthPx: Int, heightPx: Int, density: Float, refreshMilliHz: Int, leftDp: Int, topDp: Int,
+        workWidthPx: Int, workHeightPx: Int,
+    )
     @JvmStatic external fun nativeRemoveDisplay(id: Int)
 
     /** The display [window]'s Activity is on: its wl_output, scale and size follow. */

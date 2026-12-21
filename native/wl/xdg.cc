@@ -586,10 +586,13 @@ Configure XdgToplevel::desiredConfigure() const {
 
 void XdgToplevel::sendConfigureEvent(const Configure& configure) {
     if (wl_resource_get_version(resource_) >= XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION) {
-        // The display the window is on (the primary one before it has a window).
+        // The work area of the display the window is on (the primary one before it has a window): a client
+        // that picks its own size (Chromium, GTK) keeps every edge off the status bar and the taskbar.
         Server& server = xdg_->server();
         const DisplayInfo& display = window() ? server.displayOf(*window()) : server.outputs().displayOf(kPrimaryDisplay);
-        Size bounds = logicalSizeOf(display.widthPx, display.heightPx, display.density);
+        int32_t workWidth = display.workWidthPx > 0 ? display.workWidthPx : display.widthPx;
+        int32_t workHeight = display.workHeightPx > 0 ? display.workHeightPx : display.heightPx;
+        Size bounds = logicalSizeOf(workWidth, workHeight, display.density);
         xdg_toplevel_send_configure_bounds(resource_, bounds.width, bounds.height);
     }
     wl_array states;

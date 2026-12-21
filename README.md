@@ -67,7 +67,10 @@ Linux screen reader (Orca) can run in a container.
 2. The first buffer after the ack maps the toplevel. Only now does Android hear of it
    (`NativeCompositor.onWindowMapped`): `WindowHub` starts a `WindowActivity` in a new task
    (`NEW_TASK | MULTIPLE_TASK | NEW_DOCUMENT`, `documentLaunchMode="always"`) with launch bounds of the
-   client's size times the density, centered, plus Android's caption above it. A toplevel that had no
+   client's size times the density, centered in the display's work area (without the status bar and the taskbar,
+   so every edge and its resize handle can be reached), plus Android's caption above it. The `configure_bounds` a
+   client gets is that work area too, in logical units (`DisplaySync` sends it with each display), so a client
+   that picks its own size (Chromium takes the bounds less a margin) fits in it. A toplevel that had no
    decoration object when it was first mapped, or had asked for client-side, draws its own title bar (GTK4
    and libadwaita never bind `zxdg_decoration_manager_v1`): it is *self-decorated*
    (`WindowInfo.isSelfDecorated`), so its own buttons are the only ones, and gets a
@@ -836,6 +839,13 @@ Clean places to add them:
   self-decorated is decided when it is first mapped; a client that drops its decoration object later
   keeps Android's caption. A maximized window is one whose bounds equal the display without its bars
   as the app computes them.
+- A self-decorated window's own resize border (Chromium's and GTK's, drawn outside the window geometry in
+  the shadow) is outside the task and gets no input: such a window is resized by the shell's edge handles, which
+  every freeform window has, or by the border the app draws inside its geometry.
+- Drag and drop into X11 apps: xwayland-satellite has no drag and drop (no XDND), so an Android drag shows X11
+  windows nothing; Wayland apps take it.
+- The work area sent to the clients (`configure_bounds`) is read when a display is added or changes; a taskbar
+  that appears or goes later is not followed until the next display change.
 - Only one output (the default display); a window that moves to another display keeps its scale.
 - Audio: the stream formats are fixed (playback S16LE, 48 kHz, stereo; microphone S16LE, 48 kHz, mono). The
   microphone starts up to 100 ms after an app begins to capture (its first samples are silence) and keeps

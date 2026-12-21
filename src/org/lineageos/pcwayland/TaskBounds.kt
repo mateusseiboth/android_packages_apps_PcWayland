@@ -11,6 +11,7 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import android.view.WindowInsets
+import android.view.WindowMetrics
 import org.lineageos.pcwayland.core.Bounds
 import org.lineageos.pcwayland.core.DisplaySpot
 
@@ -26,13 +27,7 @@ class TaskBounds(private val activity: Activity) {
     fun displayId(): Int = activity.display.displayId
 
     /** The display without the status bar and the taskbar: what a maximized window fills. */
-    fun stable(): Bounds {
-        val metrics = activity.windowManager.maximumWindowMetrics
-        val bars = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
-        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(bars)
-        val b = metrics.bounds
-        return Bounds(b.left + insets.left, b.top + insets.top, b.right - insets.right, b.bottom - insets.bottom)
-    }
+    fun stable(): Bounds = workAreaOf(activity.windowManager.maximumWindowMetrics)
 
     fun isMaximized(): Boolean = activity.isInMultiWindowMode && current() == stable()
 
@@ -81,5 +76,13 @@ class TaskBounds(private val activity: Activity) {
 
     companion object {
         private const val TAG = "PcWayland"
+
+        /** The display of [metrics] without the status bar, the taskbar and the cutout, in display pixels. */
+        fun workAreaOf(metrics: WindowMetrics): Bounds {
+            val bars = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(bars)
+            val b = metrics.bounds
+            return Bounds(b.left + insets.left, b.top + insets.top, b.right - insets.right, b.bottom - insets.bottom)
+        }
     }
 }
