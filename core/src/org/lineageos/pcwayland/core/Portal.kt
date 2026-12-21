@@ -21,6 +21,44 @@ object Portal {
 
     /** Screen casts a connection may run at once. */
     const val MAX_CASTS = 4
+
+    /** Shortcuts one bind request may name; remote control sessions a connection may run at once. */
+    const val MAX_SHORTCUTS = 32
+    const val MAX_REMOTES = 4
+}
+
+/** A shortcut an app asks for (GlobalShortcuts' BindShortcuts): its id, what it does, the keys it would like. */
+data class ShortcutWish(val id: String, val description: String, val trigger: String)
+
+/**
+ * A global shortcut the person allowed: the app ([container], [appId], often empty outside Flatpak) and its
+ * [shortcutId], with the keys Android takes for it ([trigger], the shortcuts spec's text).
+ */
+data class ShortcutBinding(
+    val container: String,
+    val appId: String,
+    val shortcutId: String,
+    val description: String,
+    val trigger: String,
+) {
+    val keys: ShortcutTrigger? get() = ShortcutTrigger.parse(trigger)
+
+    fun isOf(container: String, appId: String) = this.container == container && this.appId == appId
+
+    fun toJson(): Map<String, Any?> =
+        mapOf("container" to container, "app_id" to appId, "id" to shortcutId, "description" to description, "trigger" to trigger)
+
+    companion object {
+        /** The stored list (toJson's objects in an array); empty when it cannot be read. */
+        fun parseList(text: String?): List<ShortcutBinding> =
+            (text?.let(Json::parseOrNull) as? List<*>).orEmpty().mapNotNull { item ->
+                val map = item as? Map<*, *> ?: return@mapNotNull null
+                val fields = listOf("container", "app_id", "id", "description", "trigger").map { map[it] as? String ?: return@mapNotNull null }
+                ShortcutBinding(fields[0], fields[1], fields[2], fields[3], fields[4])
+            }
+
+        fun write(bindings: List<ShortcutBinding>): String = Json.write(bindings.map { it.toJson() })
+    }
 }
 
 /** What a container's pc-portal asked for; [id] is pc-portal's, unique on its connection. */
@@ -61,6 +99,27 @@ sealed interface PortalRequest {
     /** The cast that [ScreenCastStart] of the same id started is over (the portal session closed). */
     data class ScreenCastStop(override val id: Long) : PortalRequest
 
+    /** Global shortcuts the app wants (BindShortcuts): the person allows the ones Android does not know yet. */
+    data class ShortcutsBind(override val id: Long, val appId: String, val shortcuts: List<ShortcutWish>) : PortalRequest
+
+    /** The app's bindings, without a dialog (ListShortcuts before BindShortcuts). */
+    data class ShortcutsList(override val id: Long, val appId: String) : PortalRequest
+
+    /** The shortcut ids the app's sessions hold now (none: they are free again). No answer. */
+    data class ShortcutsActive(override val id: Long, val appId: String, val shortcutIds: List<String>) : PortalRequest
+
+    /** ConfigureShortcuts: the app's bindings shown to the person, who can remove them. No answer. */
+    data class ShortcutsConfigure(override val id: Long, val appId: String) : PortalRequest
+
+    /** RemoteDesktop's Start: the app may type into the focused Linux window of its container, once the person agrees. */
+    data class RemoteStart(override val id: Long, val appId: String) : PortalRequest
+
+    /** A key of the remote session [id]: an evdev code, or an X keysym when [isKeysym]. No answer. */
+    data class RemoteKey(override val id: Long, val value: Int, val isKeysym: Boolean, val isPressed: Boolean) : PortalRequest
+
+    /** The remote session [id] is over: its keys are released and its notification goes. No answer. */
+    data class RemoteStop(override val id: Long) : PortalRequest
+
     /** A permission question of xdg-desktop-portal, in the Linux side's words; empty labels take Android's. */
     data class Access(
         override val id: Long,
@@ -95,6 +154,18 @@ sealed interface PortalRequest {
                     .takeIf { it.display == Portal.CAST_DISPLAY }
             },
             "screencast_stop" to { _, id -> ScreenCastStop(id) },
+            "shortcuts_bind" to { m, id -> ShortcutsBind(id, appIdOf(m), wishesOf(m)) },
+            "shortcuts_list" to { m, id -> ShortcutsList(id, appIdOf(m)) },
+            "shortcuts_active" to { m, id ->
+                ShortcutsActive(id, appIdOf(m), stringsOf(m, "ids").distinct().take(Portal.MAX_SHORTCUTS))
+            },
+            "shortcuts_configure" to { m, id -> ShortcutsConfigure(id, appIdOf(m)) },
+            "remote_start" to { m, id -> RemoteStart(id, appIdOf(m)).takeIf { m.flag("keyboard") } },
+            "remote_key" to { m, id ->
+                val keysym = m.long("keysym")
+                (keysym ?: m.long("keycode"))?.let { RemoteKey(id, it.toInt(), keysym != null, m.flag("pressed")) }
+            },
+            "remote_stop" to { _, id -> RemoteStop(id) },
             "access" to { m, id ->
                 Access(id, titleOf(m), textOf(m, "subtitle"), textOf(m, "body"), textOf(m, "deny_label"), textOf(m, "grant_label"))
             },
@@ -109,6 +180,20 @@ sealed interface PortalRequest {
         private fun homeOf(message: BridgeMessage) = message.string("home")?.takeIf { HOME.matches(it) && ".." !in it }
 
         private fun titleOf(message: BridgeMessage) = textOf(message, "title")
+
+        private fun appIdOf(message: BridgeMessage) = textOf(message, "app_id").take(MAX_APP_ID_CHARS)
+
+        private fun stringsOf(message: BridgeMessage, key: String) =
+            message.list(key).map { (it as? String).orEmpty().take(MAX_TEXT_CHARS) }
+
+        // ids, descriptions and triggers side by side; a shortcut without an id is dropped.
+        private fun wishesOf(message: BridgeMessage): List<ShortcutWish> {
+            val descriptions = stringsOf(message, "descriptions")
+            val triggers = stringsOf(message, "triggers")
+            return stringsOf(message, "ids").mapIndexedNotNull { i, id ->
+                ShortcutWish(id, descriptions.getOrElse(i) { "" }, triggers.getOrElse(i) { "" }).takeIf { id.isNotEmpty() }
+            }.distinctBy { it.id }.take(Portal.MAX_SHORTCUTS)
+        }
 
         private fun textOf(message: BridgeMessage, key: String) = message.string(key).orEmpty().take(MAX_TEXT_CHARS)
 
@@ -150,6 +235,33 @@ object PortalReplies {
             "id" to id, "response" to Portal.RESPONSE_OK, "paths" to emptyList<String>(),
             "width" to width.toLong(), "height" to height.toLong(),
         ),
+    )
+
+    /** The shortcuts bound or listed (BRIDGE.md, "portal.shortcuts_bind"): ids, descriptions, keys as read. */
+    fun shortcuts(id: Long, response: Long, bindings: List<ShortcutBinding>) = BridgeMessage(
+        "${Portal.SERVICE}.response",
+        mapOf("id" to id, "response" to response, "paths" to emptyList<String>()) + shortcutFieldsOf(bindings),
+    )
+
+    /** A held shortcut's key went down ([isActivated]) or up. */
+    fun shortcut(appId: String, shortcutId: String, isActivated: Boolean) = BridgeMessage(
+        "${Portal.SERVICE}.shortcut",
+        mapOf("app_id" to appId, "shortcut" to shortcutId, "activated" to isActivated),
+    )
+
+    /** What remains of the app's bindings after the person removed some. */
+    fun shortcutsChanged(appId: String, bindings: List<ShortcutBinding>) = BridgeMessage(
+        "${Portal.SERVICE}.shortcuts_changed",
+        mapOf<String, Any?>("app_id" to appId) + shortcutFieldsOf(bindings),
+    )
+
+    /** The person stopped the remote session [id] (its notification's Stop). */
+    fun remoteStopped(id: Long) = BridgeMessage("${Portal.SERVICE}.remote_stopped", mapOf("id" to id))
+
+    private fun shortcutFieldsOf(bindings: List<ShortcutBinding>): Map<String, Any?> = mapOf(
+        "ids" to bindings.map { it.shortcutId },
+        "descriptions" to bindings.map { it.description },
+        "triggers" to bindings.map { it.keys?.label.orEmpty() },
     )
 
     fun settings(appearance: PortalAppearance) = BridgeMessage(

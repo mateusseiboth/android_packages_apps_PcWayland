@@ -29,9 +29,9 @@ Portal::~Portal() {
 // pc-portal that has it already (D-Bus activation and the session racing) keeps it.
 int Portal::start() {
     using Adder = int (*)(Portal&);
-    static const Adder kInterfaces[] = {addAccess,       addAppChooser, addFileChooser, addInhibit,
-                                        addNotification, addPrint,      addScreenCast,  addScreenshot,
-                                        addSettings};
+    static const Adder kInterfaces[] = {addAccess,     addAppChooser,   addBackground,    addFileChooser,
+                                        addGlobalShortcuts, addInhibit, addNotification, addPrint,
+                                        addRemoteDesktop, addScreenCast, addScreenshot,  addSettings};
     for (Adder add : kInterfaces) {
         int r = add(*this);
         if (r < 0) return r;

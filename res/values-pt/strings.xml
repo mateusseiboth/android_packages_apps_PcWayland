@@ -50,4 +50,20 @@
     <string name="not_responding_title">%1$s não está respondendo</string>
     <string name="not_responding_close">Fechar app</string>
     <string name="not_responding_wait">Aguardar</string>
+    <string name="app_info_shortcuts">Atalhos globais</string>
+    <string name="shortcuts_title">Permitir atalhos globais para %1$s?</string>
+    <string name="shortcuts_title_unknown">Permitir atalhos globais para um app de %1$s?</string>
+    <string name="shortcuts_refused">Indisponíveis, as teclas já estão em uso: %1$s</string>
+    <string name="shortcuts_unavailable">As teclas que este app Linux pediu já estão em uso. Escolha outras no app.</string>
+    <string name="shortcuts_list_title">Atalhos globais de apps Linux</string>
+    <string name="shortcuts_none">Nenhum atalho global.</string>
+    <string name="shortcuts_remove">Remover</string>
+    <string name="shortcuts_close">Fechar</string>
+    <string name="remote_title">Permitir que %1$s digite nas janelas Linux?</string>
+    <string name="remote_title_unknown">Permitir que um app de %1$s digite nas janelas Linux?</string>
+    <string name="remote_message">Ele pode digitar e colar na janela Linux em foco até você parar na notificação.</string>
+    <string name="remote_channel">Digitação por apps</string>
+    <string name="remote_active">%1$s pode digitar nas janelas Linux</string>
+    <string name="remote_active_text">Toque em Parar para encerrar.</string>
+    <string name="remote_stop">Parar</string>
 </resources>

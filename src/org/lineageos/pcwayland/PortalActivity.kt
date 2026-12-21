@@ -23,8 +23,8 @@ import kotlin.reflect.KClass
 
 /**
  * What a Linux app asked through the portal and the person answers in Android ([LinuxPortal]): the document
- * picker (open files or a folder, save a file), a permission question, sharing the screen, or Android's print
- * dialog for a PDF. No window of its own; it ends once answered.
+ * picker (open files or a folder, save a file), a permission question, sharing the screen, global shortcuts, typing
+ * into Linux windows, or Android's print dialog for a PDF. No window of its own; it ends once answered.
  */
 class PortalActivity : Activity() {
     private val portal get() = (application as WaylandApp).portal
@@ -37,6 +37,8 @@ class PortalActivity : Activity() {
         PortalRequest.SaveFile::class to { pick(saveIntentOf(it.request as PortalRequest.SaveFile)) },
         PortalRequest.Access::class to { ask(it.request as PortalRequest.Access) },
         PortalRequest.ScreenCastStart::class to ::askToShare,
+        PortalRequest.ShortcutsBind::class to ::askForShortcuts,
+        PortalRequest.RemoteStart::class to ::askToType,
         PortalRequest.Print::class to { print(it.request as PortalRequest.Print, it.printFile) },
     )
 
@@ -122,6 +124,40 @@ class PortalActivity : Activity() {
             .setOnDismissListener { finish() }
             .showOnTop()
     }
+
+    // The keys and what each does; then the ones the app cannot have (their keys are in use or unknown here).
+    private fun askForShortcuts(waiting: LinuxPortal.Waiting) {
+        val request = waiting.request as PortalRequest.ShortcutsBind
+        val plan = waiting.shortcutPlan ?: return finish()
+        val lines = plan.asked.map { "${it.keys?.label.orEmpty()}: ${it.description.ifEmpty { it.shortcutId }}" }
+        val refused = plan.refused.map { it.description.ifEmpty { it.id } }
+        val message = listOfNotNull(
+            lines.joinToString("\n"),
+            refused.takeIf { it.isNotEmpty() }?.let { getString(R.string.shortcuts_refused, it.joinToString(", ")) },
+        ).joinToString("\n\n")
+        AlertDialog.Builder(this)
+            .setTitle(titleOf(request.appId, waiting.peer.container, R.string.shortcuts_title, R.string.shortcuts_title_unknown))
+            .setMessage(message)
+            .setPositiveButton(R.string.portal_access_grant) { _, _ -> answer(true) }
+            .setNegativeButton(R.string.portal_access_deny) { _, _ -> answer(false) }
+            .setOnDismissListener { finish() }
+            .showOnTop()
+    }
+
+    private fun askToType(waiting: LinuxPortal.Waiting) {
+        val request = waiting.request as PortalRequest.RemoteStart
+        AlertDialog.Builder(this)
+            .setTitle(titleOf(request.appId, waiting.peer.container, R.string.remote_title, R.string.remote_title_unknown))
+            .setMessage(R.string.remote_message)
+            .setPositiveButton(R.string.portal_access_grant) { _, _ -> answer(true) }
+            .setNegativeButton(R.string.portal_access_deny) { _, _ -> answer(false) }
+            .setOnDismissListener { finish() }
+            .showOnTop()
+    }
+
+    // Outside Flatpak the app id is usually empty: the container names where the app runs.
+    private fun titleOf(appId: String, container: String, withApp: Int, withContainer: Int): String =
+        appId.takeIf { it.isNotEmpty() }?.let { getString(withApp, it) } ?: getString(withContainer, container)
 
     // The question is an application overlay, over every window of the desktop. This activity is a transparent
     // task that the shell keeps fullscreen, out of the desk, and the desk comes back over it as soon as a Linux

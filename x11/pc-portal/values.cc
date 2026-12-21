@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <map>
 
+#include "json.h"
+
 namespace pcportal {
 
 bool parseAccent(const std::string& hex, Rgb& out) {
@@ -84,6 +86,12 @@ std::vector<std::string> parseStringList(const std::string& json) {
         }
         return i < json.size() && json[i] == ']' ? out : std::vector<std::string>{};
     }
+}
+
+std::string writeStringList(const std::vector<std::string>& values) {
+    std::string out = "[";
+    for (const std::string& value : values) out += (out.size() > 1 ? "," : "") + pcnotify::quoted(value);
+    return out + "]";
 }
 
 std::string fileUriOf(const std::string& path) {

@@ -670,7 +670,32 @@ missing file, 3 when the FIFO is missing, 4 when refused or nobody reads it for 
     Android's print dialog (`PrintManager`) chooses the printer, pages and copies. Only PDF is printed.
   - **Access**: xdg-desktop-portal's permission questions (a sandboxed app's screenshot, the camera, the
     background) in an Android dialog.
-  - The questions (Access, ScreenCast) are application overlays over the desktop: `PortalActivity` itself is a
+  - **GlobalShortcuts** (version 2): an app's keys that work wherever the focus is, in Linux windows and Android apps
+    alike (dictation on Alt+Space). `BindShortcuts` sends the app's shortcuts with their preferred triggers (the
+    shortcuts spec's `CTRL+ALT+a`; `<Control>a` is read too); the first time, a dialog lists the keys and what each
+    does, and the person allows them. Allowed bindings are kept by container, app id and shortcut id
+    (`LinuxShortcuts`, per Android user); outside Flatpak the app id is usually empty, so the shortcut ids tell the
+    apps apart. While a session of the app holds them (`portal.shortcuts_active`), Android takes their keys with a
+    custom input gesture of type `KEY_GESTURE_TYPE_PC_LINUX_SHORTCUT` (frameworks/base, `KeyGestureController`):
+    the press is `Activated` and the release of the key `Deactivated`, and the focused window gets neither. Keys
+    Android or another binding uses are never taken: those shortcuts stay unbound and the dialog says so. There is
+    no key picker: a shortcut without a usable preferred trigger is not bound. `ConfigureShortcuts`, and the Global
+    shortcuts button of a Linux app's "App info", list the bindings (`LinuxShortcutsActivity`), where the person
+    removes them; the apps' sessions get `ShortcutsChanged`.
+  - **RemoteDesktop** (version 1, keyboard only: `AvailableDeviceTypes` 1): an app types into the focused Linux window
+    (dictation tools paste or type their text). `Start` asks the person in a dialog, and a notification with Stop
+    stays while the session runs (`LinuxRemoteInput`). `NotifyKeyboardKeycode` (evdev codes) and
+    `NotifyKeyboardKeysym` go into the compositor's seat as typed keys (`Seat::injectKey`); a keysym is typed with
+    the key and the Shift or AltGr level of the current layout that makes it, and one the layout has not is
+    dropped. Keys reach only the focused Linux window, and only when its app runs in the same container; Android
+    apps never get them (that would take injecting into Android's input, which any app of a container could then
+    use to drive Android). The pointer, touch, `ConnectToEIS` and screen casts in the same session are not served.
+    The session's keys are released when it ends.
+  - **Background**: Linux apps may always run in the background. `NotifyBackground` answers "allow" without a dialog
+    and `GetAppState` reports no apps; the frontend allows `RequestBackground` (always outside Flatpak) and writes
+    the autostart file itself (`EnableAutostart`, deprecated, answers false). Nothing runs `~/.config/autostart`
+    yet: that belongs in pc-containerd's session start.
+  - The questions (Access, ScreenCast, GlobalShortcuts, RemoteDesktop) are application overlays over the desktop: `PortalActivity` itself is a
     transparent task outside the desk, and a Linux window opened at the same time (OBS's source properties) would
     cover it.
   - **AppChooser**: without a dialog, the bundle's `capivaos-android.desktop` ("Android", `xdg-open`) when it is

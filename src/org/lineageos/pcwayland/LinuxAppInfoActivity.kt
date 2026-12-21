@@ -13,9 +13,11 @@ import org.lineageos.pcwayland.core.LinuxPackages
 /**
  * "App info" of a Linux app (README, "Uninstalling"): Launcher3 opens this instead of PcWayland's own Android
  * app info. Shows the container, the desktop entry and the package with its version (asked from the
- * container's package manager), and opens or uninstalls the app.
+ * container's package manager), and opens or uninstalls the app. Global shortcuts of the container's apps, when
+ * there are some, open LinuxShortcutsActivity.
  */
 class LinuxAppInfoActivity : Activity() {
+    private val waylandApp get() = application as WaylandApp
     private lateinit var entry: AppShortcut
     private lateinit var details: TextView
 
@@ -38,6 +40,11 @@ class LinuxAppInfoActivity : Activity() {
                 startActivity(UninstallActivity.intentFor(this@LinuxAppInfoActivity, entry.id))
                 finish()
             }
+        }
+        findViewById<Button>(R.id.shortcuts).apply {
+            val container = entry.app.container
+            visibility = if (waylandApp.portal.shortcuts.bindingsOf(container, null).isNotEmpty()) View.VISIBLE else View.GONE
+            setOnClickListener { startActivity(LinuxShortcutsActivity.intentOf(this@LinuxAppInfoActivity, container)) }
         }
         if (LinuxPackages.canUninstall(entry.app)) loadPackage()
     }
