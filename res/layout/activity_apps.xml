@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- fitsSystemWindows: edge to edge, the action bar (title and Refresh) is an inset over the content, and the
+     first app sat under it (#468). -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
 
     <ListView
         android:id="@+id/apps"

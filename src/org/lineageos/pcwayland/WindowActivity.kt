@@ -29,6 +29,8 @@ open class WindowActivity : Activity() {
     private var isStopped = false
     private var notResponding: AlertDialog? = null
     private var boundsBeforeMaximize: Bounds? = null
+    // Keys whose press stayed with Android (isLeftToAndroid): their release stays too.
+    private val keysLeftToAndroid = mutableSetOf<Int>()
     private val task = TaskBounds(this)
     private val fit = TaskFit(task, { view }, ::canResize)
     private val hub get() = (application as WaylandApp).windows
@@ -244,12 +246,29 @@ open class WindowActivity : Activity() {
     // keys Android acts on only when the focused window leaves them unhandled (ANDROID_KEYS).
     private fun sendKey(event: KeyEvent, isPressed: Boolean): Boolean {
         if (event.isSystem || event.keyCode in ANDROID_KEYS || window == 0) return false
+        if (isLeftToAndroid(event, isPressed)) return false
         val keyName = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
         val code = KeymapTable.evdevCodeOf(event.scanCode, keyName, (application as WaylandApp).keyboards.layout) ?: return false
         if (isPressed && event.repeatCount > 0) return true
         NativeCompositor.nativeKey(window, code, isPressed, event.eventTime)
         return true
     }
+
+    /**
+     * Ctrl+Space (with Shift, the previous language) is Android's language switch, and KeyGestureController
+     * runs it in its unhandled stage only: a Linux window that sent it to its client kept the language from
+     * changing (#468). The window leaves it to Android, press and release; the new layout reaches the client
+     * as a new keymap (KeyboardLayouts).
+     */
+    private fun isLeftToAndroid(event: KeyEvent, isPressed: Boolean): Boolean {
+        if (!isPressed) return keysLeftToAndroid.remove(event.keyCode)
+        if (!isLanguageSwitch(event)) return false
+        keysLeftToAndroid.add(event.keyCode)
+        return true
+    }
+
+    private fun isLanguageSwitch(event: KeyEvent) = event.keyCode == KeyEvent.KEYCODE_SPACE &&
+        KeyEvent.metaStateHasModifiers(event.metaState and KeyEvent.META_SHIFT_MASK.inv(), KeyEvent.META_CTRL_ON)
 
     companion object {
         const val EXTRA_WINDOW = "org.lineageos.pcwayland.extra.WINDOW"

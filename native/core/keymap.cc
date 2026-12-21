@@ -49,6 +49,24 @@ const std::map<uint32_t, std::string> kDeadKeys = {
     {0x0328, "dead_ogonek"},
 };
 
+// The US layout's typing keys, the Latin group added after a layout with no Latin letters (Russian, Greek,
+// Arabic): clients look up Ctrl+N and Ctrl+Q in it when the active group types Cyrillic (#468), as on GNOME and
+// KDE with "us,ru". Evdev code to the plain and Shift keysyms.
+const std::map<uint32_t, std::vector<std::string>> kLatinKeys = {
+    {2, {"1", "exclam"}}, {3, {"2", "at"}}, {4, {"3", "numbersign"}}, {5, {"4", "dollar"}},
+    {6, {"5", "percent"}}, {7, {"6", "asciicircum"}}, {8, {"7", "ampersand"}}, {9, {"8", "asterisk"}},
+    {10, {"9", "parenleft"}}, {11, {"0", "parenright"}}, {12, {"minus", "underscore"}},
+    {13, {"equal", "plus"}}, {16, {"q", "Q"}}, {17, {"w", "W"}}, {18, {"e", "E"}}, {19, {"r", "R"}},
+    {20, {"t", "T"}}, {21, {"y", "Y"}}, {22, {"u", "U"}}, {23, {"i", "I"}}, {24, {"o", "O"}},
+    {25, {"p", "P"}}, {26, {"bracketleft", "braceleft"}}, {27, {"bracketright", "braceright"}},
+    {30, {"a", "A"}}, {31, {"s", "S"}}, {32, {"d", "D"}}, {33, {"f", "F"}}, {34, {"g", "G"}},
+    {35, {"h", "H"}}, {36, {"j", "J"}}, {37, {"k", "K"}}, {38, {"l", "L"}},
+    {39, {"semicolon", "colon"}}, {40, {"apostrophe", "quotedbl"}}, {41, {"grave", "asciitilde"}},
+    {43, {"backslash", "bar"}}, {44, {"z", "Z"}}, {45, {"x", "X"}}, {46, {"c", "C"}}, {47, {"v", "V"}},
+    {48, {"b", "B"}}, {49, {"n", "N"}}, {50, {"m", "M"}}, {51, {"comma", "less"}},
+    {52, {"period", "greater"}}, {53, {"slash", "question"}},
+};
+
 const char kTypes[] = R"(xkb_types "pc-wayland" {
     virtual_modifiers NumLock,Alt,LevelThree,Super;
     type "ONE_LEVEL" { modifiers= none; level_name[Level1]= "Any"; };
@@ -101,6 +119,7 @@ const char kCompat[] = R"(xkb_compatibility "pc-wayland" {
 struct KeyEntry {
     std::string type;
     std::vector<std::string> symbols;
+    std::vector<std::string> latinSymbols;  // Group2, only when the keymap has the Latin group
 };
 
 std::string nameOf(const KeySymbol& s) {
@@ -139,20 +158,42 @@ std::string typeOf(const KeyLevels& key) {
 KeyEntry entryOf(const KeyLevels& key) {
     size_t levels = levelCountOf(key);
     size_t shown = levels <= 2 ? std::max<size_t>(levels, 1) : 4;
-    KeyEntry entry{typeOf(key), {}};
+    KeyEntry entry{typeOf(key), {}, {}};
     for (size_t i = 0; i < shown; i++) entry.symbols.push_back(nameOf(key.levels[i]));
     return entry;
 }
 
 KeyEntry fixedEntryOf(const std::vector<std::string>& symbols, bool isKeypad) {
-    if (symbols.size() == 2) return {isKeypad ? "KEYPAD" : "TWO_LEVEL", symbols};
-    return {"ONE_LEVEL", symbols};
+    if (symbols.size() == 2) return {isKeypad ? "KEYPAD" : "TWO_LEVEL", symbols, {}};
+    return {"ONE_LEVEL", symbols, {}};
 }
 
 bool hasThirdLevel(const std::vector<KeyLevels>& keys) {
     return std::any_of(keys.begin(), keys.end(), [](const KeyLevels& k) {
         return k.levels[2].codepoint || k.levels[3].codepoint;
     });
+}
+
+bool isLatinLetter(uint32_t codepoint) {
+    return (codepoint >= 'a' && codepoint <= 'z') || (codepoint >= 'A' && codepoint <= 'Z');
+}
+
+// A layout that types Latin letters needs no second group; one with letters, none of them Latin, does.
+bool needsLatinGroup(const std::vector<KeyLevels>& keys) {
+    bool hasLetters = false;
+    for (const KeyLevels& key : keys) {
+        if (isLatinLetter(key.levels[0].codepoint) || isLatinLetter(key.levels[1].codepoint)) return false;
+        hasLetters = hasLetters || isLetter(key);
+    }
+    return hasLetters;
+}
+
+void addLatinGroup(std::map<uint32_t, KeyEntry>& entries) {
+    for (const auto& [code, symbols] : kLatinKeys) {
+        KeyEntry& entry = entries[code];
+        if (entry.type.empty()) entry = {"ONE_LEVEL", {"NoSymbol"}, {}};
+        entry.latinSymbols = symbols;
+    }
 }
 
 std::map<uint32_t, KeyEntry> entriesOf(const std::vector<KeyLevels>& keys) {
@@ -165,11 +206,40 @@ std::map<uint32_t, KeyEntry> entriesOf(const std::vector<KeyLevels>& keys) {
         entries[key.evdevCode] = entryOf(key);
     }
     bool levelThree = hasThirdLevel(keys);
-    entries[kRightAlt] = {"ONE_LEVEL", {levelThree ? "ISO_Level3_Shift" : "Alt_R"}};
+    entries[kRightAlt] = {"ONE_LEVEL", {levelThree ? "ISO_Level3_Shift" : "Alt_R"}, {}};
+    if (needsLatinGroup(keys)) addLatinGroup(entries);
     return entries;
 }
 
 std::string keyName(uint32_t code) { return "<E" + std::to_string(code) + ">"; }
+
+void writeSymbols(std::ostringstream& out, const std::vector<std::string>& symbols) {
+    out << "[ ";
+    for (size_t i = 0; i < symbols.size(); i++) out << (i ? ", " : "") << symbols[i];
+    out << " ]";
+}
+
+// A Latin letter of Group2 is ALPHABETIC (Caps Lock), the rest TWO_LEVEL.
+std::string latinTypeOf(const std::vector<std::string>& symbols) {
+    bool isLetter = symbols[0].size() == 1 && isLatinLetter(static_cast<unsigned char>(symbols[0][0]));
+    return isLetter ? "ALPHABETIC" : "TWO_LEVEL";
+}
+
+void writeKey(std::ostringstream& out, uint32_t code, const KeyEntry& entry) {
+    out << "    key " << keyName(code) << " { ";
+    if (entry.latinSymbols.empty()) {
+        out << "type= \"" << entry.type << "\", symbols[Group1]= ";
+        writeSymbols(out, entry.symbols);
+        out << " };\n";
+        return;
+    }
+    out << "type[Group1]= \"" << entry.type << "\", type[Group2]= \"" << latinTypeOf(entry.latinSymbols)
+        << "\", symbols[Group1]= ";
+    writeSymbols(out, entry.symbols);
+    out << ", symbols[Group2]= ";
+    writeSymbols(out, entry.latinSymbols);
+    out << " };\n";
+}
 
 void writeModifierMaps(std::ostringstream& out, bool levelThree) {
     out << "    modifier_map Shift { <E42>, <E54> };\n"
@@ -190,12 +260,10 @@ std::string buildKeymapText(const std::vector<KeyLevels>& keys) {
     for (const auto& [code, entry] : entries) out << "    " << keyName(code) << " = " << code + 8 << ";\n";
     out << "    indicator 1 = \"Caps Lock\";\n    indicator 2 = \"Num Lock\";\n};\n";
     out << kTypes << kCompat;
+    bool hasLatinGroup = std::any_of(entries.begin(), entries.end(), [](const auto& e) { return !e.second.latinSymbols.empty(); });
     out << "xkb_symbols \"pc-wayland\" {\n    name[Group1] = \"Android\";\n";
-    for (const auto& [code, entry] : entries) {
-        out << "    key " << keyName(code) << " { type= \"" << entry.type << "\", symbols[Group1]= [ ";
-        for (size_t i = 0; i < entry.symbols.size(); i++) out << (i ? ", " : "") << entry.symbols[i];
-        out << " ] };\n";
-    }
+    if (hasLatinGroup) out << "    name[Group2] = \"English (US)\";\n";
+    for (const auto& [code, entry] : entries) writeKey(out, code, entry);
     writeModifierMaps(out, hasThirdLevel(keys));
     out << "};\n};\n";
     return out.str();
