@@ -40,9 +40,15 @@ class LinuxDragTarget(private val window: Int, private val activity: Activity, p
         DragEvent.ACTION_DRAG_ENDED to ::onEnded,
     )
 
+    // The drag lends its URIs (a file manager's drag): only ACTION_DRAG_STARTED carries its flags.
+    private var hasUris = false
+
     override fun onDrag(view: View, event: DragEvent): Boolean = handlers[event.action]?.invoke(event) ?: false
 
-    private fun onStarted(event: DragEvent) = isOwn(event) || typesOf(event).isNotEmpty()
+    private fun onStarted(event: DragEvent): Boolean {
+        hasUris = event.dragFlags and View.DRAG_FLAG_GLOBAL_URI_READ != 0
+        return isOwn(event) || typesOf(event).isNotEmpty()
+    }
 
     private fun onOver(event: DragEvent): Boolean {
         NativeCompositor.sendDragOver(window, event.x, event.y, typesOf(event))
@@ -71,9 +77,10 @@ class LinuxDragTarget(private val window: Int, private val activity: Activity, p
         val permissions = activity.requestDragAndDropPermissions(event)
         val home = homeOf()
         worker.execute {
-            val text = textOf(clip)
-            val uriList = uriListOf(clip, home)
+            val paths = pathsOf(clip, home)
             permissions?.release()
+            val text = DragOffer.textOf(itemTextsOf(clip), paths)?.encodeToByteArray()
+            val uriList = paths.takeIf { it.isNotEmpty() }?.let { FileUris.uriListOf(it).encodeToByteArray() }
             NativeCompositor.sendDragDrop(window, x, y, text, uriList)
         }
         return true
@@ -84,18 +91,16 @@ class LinuxDragTarget(private val window: Int, private val activity: Activity, p
     private fun typesOf(event: DragEvent): List<String> {
         if (isOwn(event)) return emptyList()
         val description = event.clipDescription ?: return emptyList()
-        return DragOffer.waylandTypesOf((0 until description.mimeTypeCount).map(description::getMimeType))
+        return DragOffer.waylandTypesOf((0 until description.mimeTypeCount).map(description::getMimeType), hasUris)
     }
 
-    private fun textOf(clip: ClipData): ByteArray? =
-        (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).takeIf { item -> item.uri == null }?.text }
-            .takeIf { it.isNotEmpty() }?.joinToString("\n")?.encodeToByteArray()
+    private fun itemTextsOf(clip: ClipData): List<String> =
+        (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).takeIf { item -> item.uri == null }?.text?.toString() }
 
     // The files go where the Linux app can read them: a file of the storage stays, anything else is copied in.
-    private fun uriListOf(clip: ClipData, home: String): ByteArray? {
+    private fun pathsOf(clip: ClipData, home: String): List<String> {
         val files = FileBridge(activity.applicationContext)
-        val paths = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.mapNotNull { files.containerPathOf(it, home) }
-        return paths.takeIf { it.isNotEmpty() }?.let { FileUris.uriListOf(it).encodeToByteArray() }
+        return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.mapNotNull { files.containerPathOf(it, home) }
     }
 
     private companion object {

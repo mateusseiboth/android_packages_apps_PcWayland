@@ -436,9 +436,14 @@ motion, leave, drop, `wl_data_offer.accept`, `set_actions`, `finish`, and the so
 
 - **Android to Linux.** Every Linux window listens (`LinuxDragTarget`). Where the drag is goes to the compositor,
   which finds the surface under it and gives its client an offer: text (`text/plain;charset=utf-8` and the
-  usual aliases) and, for files or `text/uri-list`, `text/uri-list`. Android hands the data over only at the drop:
-  text as it is, files as paths in the shared home (as the clipboard does), and the compositor serves them to the
-  app's `receive`. The action is the first of copy, move, ask that both sides allow (the app's preferred one first).
+  usual aliases) and, for files or `text/uri-list`, `text/uri-list`. A drag that lends its URIs
+  (`DRAG_FLAG_GLOBAL_URI_READ`, read from `ACTION_DRAG_STARTED`: Files, DocumentsUI) carries files whatever their
+  type says (a `.txt` is `text/plain`), so `text/uri-list` comes first and the text is the files' paths. Android
+  hands the data over only at the drop: text as it is, files as paths in the shared home (as the clipboard does),
+  and the compositor serves them to the app's `receive`. A `receive` made before the drop (Chromium and Electron
+  read the data as soon as the drag enters) keeps its pipe open until the drop fills it; leaving the window or
+  ending the drag elsewhere closes it empty. The action is the first of copy, move, ask that both sides allow (the
+  app's preferred one first).
 - **Linux to Android and Linux.** `start_drag` makes the compositor read the text and the file list from the app
   (as the clipboard does) and ask Android for a global drag, with a small tag under the pointer. The mouse button
   then belongs to Android: the app sees it released and the pointer gone. Over another Linux window the drag

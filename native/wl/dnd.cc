@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <utility>
 
 #include "core/clipboard.h"
 #include "wl/seat.h"
@@ -25,6 +26,8 @@ constexpr const char* kUriList = "text/uri-list";
 constexpr int kIconWaitMs = 250;
 constexpr int32_t kMaxIconSide = 1024;
 constexpr const char* kIconRole = "wl_data_device-icon";
+// The most receives of an Android app's drag that wait for its drop at once (a client asks once per type).
+constexpr size_t kMaxWaiting = 16;
 // What the person gets when both sides allow several: copy, then move, then ask.
 constexpr uint32_t kActionOrder[] = {WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY, WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE,
                                      WL_DATA_DEVICE_MANAGER_DND_ACTION_ASK};
@@ -178,6 +181,7 @@ private:
 Dnd::Dnd(Server& server) : server_(server) {}
 
 Dnd::~Dnd() {
+    closeWaiting();
     if (iconTimer_) wl_event_source_remove(iconTimer_);
     for (IconRole* icon : icons_) icon->surface()->clearRole(icon);
     for (IconRole* icon : icons_) delete icon;
@@ -364,6 +368,7 @@ void Dnd::setTarget(Surface* surface, double x, double y) {
 }
 
 void Dnd::leaveTarget() {
+    closeWaiting();
     if (!target_) return;
     for (Offer* offer : offers_) {
         offer->isCurrent = false;
@@ -403,6 +408,7 @@ void Dnd::performDrop() {
     if (source_ && wl_resource_get_version(source_) >= WL_DATA_SOURCE_DND_DROP_PERFORMED_SINCE_VERSION) {
         wl_data_source_send_dnd_drop_performed(source_);
     }
+    sendWaiting();
 }
 
 void Dnd::onEnded(bool isDropped) {
@@ -459,18 +465,42 @@ std::shared_ptr<const std::vector<uint8_t>> Dnd::contentFor(const std::string& m
 }
 
 void Dnd::onOfferReceive(Offer& offer, const char* mime, int fd) {
-    (void)offer;
     if (source_) {
         if (isOffered(mimesOfSource(source_), mime)) wl_data_source_send_send(source_, mime, fd);
         close(fd);
         return;
     }
-    auto bytes = isDropPending_ ? contentFor(mime) : nullptr;
+    if (!isDropPending_) return waitForDrop(offer, mime, fd);
+    sendContent(mime, fd);
+}
+
+// An offer that is no longer the target's, or a type the drag does not carry, gets nothing.
+void Dnd::waitForDrop(Offer& offer, const char* mime, int fd) {
+    if (!isActive_ || !offer.isCurrent || !isOffered(androidMimes_, mime) || waiting_.size() >= kMaxWaiting) {
+        close(fd);
+        return;
+    }
+    waiting_.push_back({&offer, mime, fd});
+}
+
+void Dnd::sendContent(const std::string& mime, int fd) {
+    std::shared_ptr<const std::vector<uint8_t>> bytes = contentFor(mime);
     if (!bytes) {
         close(fd);
         return;
     }
-    server_.selection().writeTo(fd, bytes);
+    server_.selection().writeTo(fd, std::move(bytes));
+}
+
+// The drop came: the pipes that waited for it get its bytes.
+void Dnd::sendWaiting() {
+    std::vector<WaitingReceive> ready = std::exchange(waiting_, {});
+    for (const WaitingReceive& receive : ready) sendContent(receive.mime, receive.fd);
+}
+
+void Dnd::closeWaiting() {
+    for (const WaitingReceive& receive : waiting_) close(receive.fd);
+    waiting_.clear();
 }
 
 void Dnd::onOfferFinish(Offer& offer) {
@@ -483,6 +513,11 @@ void Dnd::onOfferFinish(Offer& offer) {
 
 // A client of data device version 1 or 2 has no finish: it ends the drop by destroying the offer.
 void Dnd::onOfferDestroyed(Offer& offer) {
+    std::erase_if(waiting_, [&](const WaitingReceive& receive) {
+        if (receive.offer != &offer) return false;
+        close(receive.fd);
+        return true;
+    });
     auto found = std::find(offers_.begin(), offers_.end(), &offer);
     if (found == offers_.end()) return;
     offers_.erase(found);
@@ -501,12 +536,14 @@ void Dnd::onSourceDestroyed(wl_resource* source) {
 
 void Dnd::onSurfaceGone(Surface& surface) {
     if (&surface != target_) return;
+    closeWaiting();
     for (Offer* offer : offers_) offer->isCurrent = false;
     offers_.clear();
     target_ = nullptr;
 }
 
 void Dnd::reset() {
+    closeWaiting();
     for (Offer* offer : offers_) offer->isCurrent = false;
     offers_.clear();
     target_ = nullptr;
