@@ -21,6 +21,7 @@ import org.lineageos.pcwayland.core.PortalAppearance
 import org.lineageos.pcwayland.core.PortalFiles
 import org.lineageos.pcwayland.core.PortalReplies
 import org.lineageos.pcwayland.core.PortalRequest
+import org.lineageos.pcwayland.core.ShortcutBinding
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileOutputStream
@@ -34,12 +35,21 @@ import kotlin.reflect.KClass
  * The containers' xdg-desktop-portal backend in Android (the bridge's "portal" service, BRIDGE.md; pc-portal
  * in the containers): the document picker, permission questions and printing through [PortalActivity],
  * screenshots of the screen into the shared home, screen casts ([ScreenCastSession], once the person agrees in
- * [PortalActivity]), wake locks while a Linux app inhibits idle or suspend, and Android's look for the Settings
- * portal.
+ * [PortalActivity]), wake locks while a Linux app inhibits idle or suspend, global shortcuts ([LinuxShortcuts]),
+ * typing for an app into the focused Linux window ([LinuxRemoteInput]), both once the person agrees, and Android's look
+ * for the Settings portal.
  */
 class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
-    /** A request the person answers in [PortalActivity]; [printFile] is the PDF of a print request. */
-    class Waiting(val peer: BridgePeer, val request: PortalRequest, val printFile: File? = null)
+    /**
+     * A request the person answers in [PortalActivity]; [printFile] is the PDF of a print request, [shortcutPlan] what a
+     * bind request asks for.
+     */
+    class Waiting(
+        val peer: BridgePeer,
+        val request: PortalRequest,
+        val printFile: File? = null,
+        val shortcutPlan: LinuxShortcuts.Plan? = null,
+    )
 
     override val service = Portal.SERVICE
 
@@ -55,6 +65,15 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
     @Volatile
     private var appearance: PortalAppearance? = null
 
+    /**
+     * The bindings of the containers' global shortcuts (LinuxShortcutsActivity shows and removes them). Made with the
+     * portal, so the keys a crash left taken are freed before any app asks.
+     */
+    val shortcuts = LinuxShortcuts(app)
+
+    /** Remote control sessions (RemoteInputStopReceiver stops them). */
+    val remote = LinuxRemoteInput(app)
+
     private val handlers: Map<KClass<out PortalRequest>, (BridgePeer, PortalRequest, List<FileDescriptor>) -> Unit> = mapOf(
         PortalRequest.OpenFiles::class to { peer, request, _ -> waitFor(Waiting(peer, request)) },
         PortalRequest.SaveFile::class to { peer, request, _ -> waitFor(Waiting(peer, request)) },
@@ -67,11 +86,43 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
         PortalRequest.Uninhibit::class to { peer, request, _ -> wakeLocks.remove(peer to request.id)?.release() },
         PortalRequest.ScreenCastStart::class to { peer, request, _ -> waitFor(Waiting(peer, request)) },
         PortalRequest.ScreenCastStop::class to { peer, request, _ -> stopCast(peer, request.id) },
+        PortalRequest.ShortcutsBind::class to { peer, request, _ -> bindShortcuts(peer, request as PortalRequest.ShortcutsBind) },
+        PortalRequest.ShortcutsList::class to { peer, request, _ ->
+            answerShortcuts(peer, request.id, shortcuts.bindingsOf(peer.container, (request as PortalRequest.ShortcutsList).appId))
+        },
+        PortalRequest.ShortcutsActive::class to { peer, request, _ ->
+            (request as PortalRequest.ShortcutsActive).let { shortcuts.setHeld(peer, it.appId, it.shortcutIds) }
+        },
+        PortalRequest.ShortcutsConfigure::class to { peer, request, _ ->
+            showShortcuts(peer.container, (request as PortalRequest.ShortcutsConfigure).appId)
+        },
+        PortalRequest.RemoteStart::class to { peer, request, _ ->
+            if (remote.countOf(peer) >= Portal.MAX_REMOTES) answer(peer, request.id, Portal.RESPONSE_FAILED)
+            else waitFor(Waiting(peer, request))
+        },
+        PortalRequest.RemoteKey::class to { peer, request, _ -> remote.key(peer, request as PortalRequest.RemoteKey) },
+        PortalRequest.RemoteStop::class to { peer, request, _ ->
+            remote.stop(peer, request.id)
+            waiting.entries.removeIf { it.value.peer == peer && it.value.request.id == request.id }
+        },
     )
 
     // What a "yes" in PortalActivity starts, by request kind; the others are answered with it at once.
     private val grants: Map<KClass<out PortalRequest>, (Waiting) -> Unit> = mapOf(
         PortalRequest.ScreenCastStart::class to { entry -> worker.execute { startCast(entry) } },
+        PortalRequest.ShortcutsBind::class to { entry ->
+            val plan = entry.shortcutPlan ?: LinuxShortcuts.Plan(emptyList(), emptyList(), emptyList())
+            shortcuts.approve(plan.asked)
+            answerShortcuts(entry.peer, entry.request.id, plan.known + plan.asked)
+        },
+        PortalRequest.RemoteStart::class to ::startRemote,
+    )
+
+    // What a "no" answers instead of "cancelled": a bind request keeps the shortcuts it had.
+    private val refusals: Map<KClass<out PortalRequest>, (Waiting) -> Unit> = mapOf(
+        PortalRequest.ShortcutsBind::class to { entry ->
+            answerShortcuts(entry.peer, entry.request.id, entry.shortcutPlan?.known.orEmpty())
+        },
     )
 
     // Paths of what the picker gave, per request kind; an empty list when none is in the shared home.
@@ -95,6 +146,8 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
         wakeLocks.keys.filter { it.first == peer }.forEach { wakeLocks.remove(it)?.release() }
         casts.keys.filter { it.first == peer }.forEach { casts.remove(it)?.stop() }
         waiting.entries.removeIf { it.value.peer == peer }
+        shortcuts.onDisconnected(peer)
+        remote.onDisconnected(peer)
     }
 
     override fun onMessage(peer: BridgePeer, message: BridgeMessage, fds: List<FileDescriptor>) {
@@ -129,6 +182,7 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
         val entry = waiting.remove(token) ?: return
         entry.printFile?.delete()
         grants[entry.request::class]?.takeIf { isDone }?.let { return it(entry) }
+        refusals[entry.request::class]?.takeIf { !isDone }?.let { return it(entry) }
         answer(entry, responseOf(isDone, Portal.RESPONSE_CANCELLED))
     }
 
@@ -158,6 +212,33 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
         if (entry.peer !in peers) session.stop()
         entry.peer.send(PortalReplies.castStarted(request.id, started.width, started.height), listOf(started.socket))
     }
+
+    // Shortcuts bound already need no question; new ones do, when Android has their keys free.
+    private fun bindShortcuts(peer: BridgePeer, request: PortalRequest.ShortcutsBind) {
+        val plan = shortcuts.planOf(peer.container, request)
+        if (plan.asked.isEmpty() && plan.refused.isNotEmpty()) toast(R.string.shortcuts_unavailable)
+        if (plan.asked.isEmpty()) return answerShortcuts(peer, request.id, plan.known)
+        waitFor(Waiting(peer, request, shortcutPlan = plan))
+    }
+
+    private fun answerShortcuts(peer: BridgePeer, id: Long, bindings: List<ShortcutBinding>) =
+        peer.send(PortalReplies.shortcuts(id, Portal.RESPONSE_OK, bindings))
+
+    private fun showShortcuts(container: String, appId: String) {
+        main.post {
+            runCatching { app.startActivity(LinuxShortcutsActivity.intentOf(app, container, appId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { Log.w(TAG, "portal: ${it.message}") }
+        }
+    }
+
+    // A peer that went away while the person answered gets nothing.
+    private fun startRemote(entry: Waiting) {
+        if (entry.peer !in peers) return
+        remote.start(entry.peer, entry.request as PortalRequest.RemoteStart)
+        answer(entry, Portal.RESPONSE_OK)
+    }
+
+    private fun answer(peer: BridgePeer, id: Long, response: Long) = peer.send(PortalReplies.response(id, response))
 
     private fun responseOf(isOk: Boolean, otherwise: Long) = Portal.RESPONSE_OK.takeIf { isOk } ?: otherwise
 

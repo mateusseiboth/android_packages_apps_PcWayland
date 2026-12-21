@@ -1,7 +1,7 @@
 // pc-portal: the container session's xdg-desktop-portal backend (org.freedesktop.impl.portal.desktop.capivaos
 // on the session bus), chosen by the distro's xdg-desktop-portal through the bundle's capivaos.portal and
 // capivaos-portals.conf (XDG_DESKTOP_PORTAL_DIR). What needs Android (the document picker, screenshots,
-// screen casts, printing, keeping the screen on, its look) goes over PcWayland's bridge, service "portal"
+// screen casts, printing, keeping the screen on, global shortcuts, typing for an app, its look) goes over PcWayland's bridge, service "portal"
 // (packages/apps/PcWayland/BRIDGE.md); notifications go to pc-notifications, links to xdg-open.
 // pc-containerd starts it with the session (piece "portal").
 #pragma once
@@ -130,10 +130,13 @@ private:
 // Each interface of the backend; the order is the portal file's.
 int addAccess(Portal& portal);
 int addAppChooser(Portal& portal);
+int addBackground(Portal& portal);
 int addFileChooser(Portal& portal);
+int addGlobalShortcuts(Portal& portal);
 int addInhibit(Portal& portal);
 int addNotification(Portal& portal);
 int addPrint(Portal& portal);
+int addRemoteDesktop(Portal& portal);
 int addScreenCast(Portal& portal);
 int addScreenshot(Portal& portal);
 int addSettings(Portal& portal);

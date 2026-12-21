@@ -50,4 +50,20 @@
     <string name="not_responding_title">%1$s is not responding</string>
     <string name="not_responding_close">Close app</string>
     <string name="not_responding_wait">Wait</string>
+    <string name="app_info_shortcuts">Global shortcuts</string>
+    <string name="shortcuts_title">Allow global shortcuts for %1$s?</string>
+    <string name="shortcuts_title_unknown">Allow global shortcuts for an app of %1$s?</string>
+    <string name="shortcuts_refused">Not available, the keys are in use: %1$s</string>
+    <string name="shortcuts_unavailable">The keys this Linux app asked for are in use. Choose other keys in the app.</string>
+    <string name="shortcuts_list_title">Global shortcuts of Linux apps</string>
+    <string name="shortcuts_none">No global shortcuts.</string>
+    <string name="shortcuts_remove">Remove</string>
+    <string name="shortcuts_close">Close</string>
+    <string name="remote_title">Allow %1$s to type in Linux windows?</string>
+    <string name="remote_title_unknown">Allow an app of %1$s to type in Linux windows?</string>
+    <string name="remote_message">It can type and paste in the Linux window in focus until you stop it from the notification.</string>
+    <string name="remote_channel">Typing by apps</string>
+    <string name="remote_active">%1$s can type in Linux windows</string>
+    <string name="remote_active_text">Tap Stop to end it.</string>
+    <string name="remote_stop">Stop</string>
 </resources>

@@ -646,6 +646,21 @@ void nativeSetKeyGrabs(JNIEnv* env, jclass, jbyteArray container, jboolean isAll
     });
 }
 
+// Remote control (LinuxRemoteInput): a session's keys for the focused window of its container. [isKeysym]
+// says whether [value] is an X keysym or an evdev code.
+void nativeInjectKey(JNIEnv* env, jclass, jbyteArray container, jlong source, jint value, jboolean isKeysym,
+                     jboolean isPressed) {
+    post([=, name = utf8Of(env, container)](Server& server, Presenter&) {
+        if (isKeysym) return server.seat().injectKeysym(name, uint64_t(source), uint32_t(value), isPressed);
+        server.seat().injectKey(name, uint64_t(source), uint32_t(value), isPressed);
+    });
+}
+
+// The session ended: every key it holds is released.
+void nativeReleaseInjected(JNIEnv*, jclass, jlong source) {
+    post([=](Server& server, Presenter&) { server.seat().releaseInjected(uint64_t(source)); });
+}
+
 // A token Android made for a click on a Linux notification (LinuxNotifications): the app raises its window
 // with it, as with a token it asked for.
 void nativeAddActivationToken(JNIEnv* env, jclass, jstring token) {
@@ -707,6 +722,8 @@ const JNINativeMethod kMethods[] = {
     {"nativeDragFailed", "()V", reinterpret_cast<void*>(nativeDragFailed)},
     {"nativeSetWindowContainer", "(I[B)V", reinterpret_cast<void*>(nativeSetWindowContainer)},
     {"nativeSetKeyGrabs", "([BZZ[I[I)V", reinterpret_cast<void*>(nativeSetKeyGrabs)},
+    {"nativeInjectKey", "([BJIZZ)V", reinterpret_cast<void*>(nativeInjectKey)},
+    {"nativeReleaseInjected", "(J)V", reinterpret_cast<void*>(nativeReleaseInjected)},
     {"nativeImeEdit", "(I[BII[BIIZ)V", reinterpret_cast<void*>(nativeImeEdit)},
 };
 

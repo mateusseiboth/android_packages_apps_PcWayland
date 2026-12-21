@@ -8,9 +8,11 @@
 #include <wayland-server-core.h>
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "wl/scene.h"
@@ -48,6 +50,14 @@ public:
     void key(WindowId window, uint32_t evdevCode, bool isPressed, uint32_t timeMs);
     void setKeyboardFocus(WindowId window, bool isFocused);
     bool setKeymap(const std::string& keymapText);
+
+    // Remote control (the RemoteDesktop portal, through Android): the keys of [source] (a session) go to the
+    // focused window, pressed only while that window's app runs in [container]. A keysym is typed with the
+    // key and the level (Shift, AltGr) of the keymap that makes it; one it has not is dropped.
+    // [releaseInjected] lets go of every key the session still holds (it ended).
+    void injectKey(const std::string& container, uint64_t source, uint32_t evdevCode, bool isPressed);
+    void injectKeysym(const std::string& container, uint64_t source, uint32_t keysym, bool isPressed);
+    void releaseInjected(uint64_t source);
 
     // Touch screen fingers ([id] is Android's pointer id). A finger on a client that bound no wl_touch
     // moves the pointer and holds the left button instead (one finger at a time). [touchFrame] ends the
@@ -115,7 +125,16 @@ private:
         bool isSwallowed = false;  // it dismissed a popup grab: nothing of it reaches a client
     };
 
+    // A keysym typed by a session: its key, and the modifiers pressed for its level (released after it).
+    struct InjectedKeysym {
+        uint32_t evdevCode = 0;
+        std::vector<uint32_t> modifiers;
+    };
+
     bool isKeyTakenByMonitor(WindowId window, uint32_t evdevCode, bool isPressed);
+    bool isInjectionTarget(const std::string& container) const;
+    // The key and level (0 plain, 1 Shift, 2 AltGr, 3 Shift+AltGr) that make [keysym] now.
+    bool findKeysym(uint32_t keysym, uint32_t& evdevCode, uint32_t& level) const;
     void setPointerFocus(Window* window, const Hit& hit);
     void sendPointerFrame(wl_client* client);
     void sendModifiers(wl_client* client);
@@ -158,6 +177,8 @@ private:
     std::vector<uint32_t> takenKeys_;       // presses a screen reader took: their releases go to it too
     std::vector<uint32_t> heldMonitorKeys_;  // of those, the screen reader's own modifiers still down
     std::vector<XdgPopup*> grabs_;
+    std::map<uint64_t, std::vector<uint32_t>> injectedKeys_;  // by session: the keys it holds down
+    std::map<std::pair<uint64_t, uint32_t>, InjectedKeysym> injectedKeysyms_;  // by (session, keysym)
 
     xkb_context* xkbContext_ = nullptr;
     xkb_keymap* xkbKeymap_ = nullptr;

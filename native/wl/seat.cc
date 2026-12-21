@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 #include "cursor-shape-v1-server-protocol.h"
 #include "pointer-constraints-unstable-v1-server-protocol.h"
@@ -644,6 +645,90 @@ void Seat::key(WindowId id, uint32_t evdevCode, bool isPressed, uint32_t timeMs)
     uint32_t state = isPressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED;
     forKeyboards(keyboardFocus_->client(), [&](wl_resource* r) { wl_keyboard_send_key(r, serial, timeMs, evdevCode, state); });
     if (modsChanged) sendModifiers(keyboardFocus_->client());
+}
+
+namespace {
+
+constexpr uint32_t kKeyLeftShift = 42;
+constexpr uint32_t kKeyRightAlt = 100;  // AltGr (ISO_Level3_Shift) in a layout with a third level
+constexpr uint32_t kMaxLevels = 4;
+// What each level needs held: none, Shift, AltGr, both (core/keymap.cc's FOUR_LEVEL types).
+const std::vector<uint32_t> kLevelModifiers[kMaxLevels] = {
+    {}, {kKeyLeftShift}, {kKeyRightAlt}, {kKeyLeftShift, kKeyRightAlt},
+};
+
+}  // namespace
+
+bool Seat::isInjectionTarget(const std::string& container) const {
+    Window* window = server_.findWindow(keyboardWindow_);
+    return keyboardFocus_ && window && !container.empty() && window->container == container;
+}
+
+// Presses only reach a window of the session's own container; a release always goes, so nothing stays down.
+void Seat::injectKey(const std::string& container, uint64_t source, uint32_t evdevCode, bool isPressed) {
+    auto entry = injectedKeys_.find(source);
+    bool isHeld = entry != injectedKeys_.end() &&
+                  std::find(entry->second.begin(), entry->second.end(), evdevCode) != entry->second.end();
+    if (isPressed == isHeld) return;
+    if (isPressed && !isInjectionTarget(container)) return;
+    std::vector<uint32_t>& held = injectedKeys_[source];
+    if (isPressed) held.push_back(evdevCode);
+    if (!isPressed) std::erase(held, evdevCode);
+    if (held.empty()) injectedKeys_.erase(source);
+    key(keyboardWindow_, evdevCode, isPressed, server_.nowMs());
+}
+
+bool Seat::findKeysym(uint32_t keysym, uint32_t& evdevCode, uint32_t& level) const {
+    if (!xkbKeymap_ || !xkbState_) return false;
+    xkb_keycode_t last = xkb_keymap_max_keycode(xkbKeymap_);
+    for (xkb_keycode_t keycode = xkb_keymap_min_keycode(xkbKeymap_); keycode <= last; keycode++) {
+        if (keycode < 8) continue;
+        xkb_layout_index_t layout = xkb_state_key_get_layout(xkbState_, keycode);
+        if (layout == XKB_LAYOUT_INVALID) continue;
+        xkb_level_index_t levels = std::min<xkb_level_index_t>(xkb_keymap_num_levels_for_key(xkbKeymap_, keycode, layout), kMaxLevels);
+        for (xkb_level_index_t at = 0; at < levels; at++) {
+            const xkb_keysym_t* syms = nullptr;
+            int count = xkb_keymap_key_get_syms_by_level(xkbKeymap_, keycode, layout, at, &syms);
+            if (count < 1 || syms[0] != keysym) continue;
+            evdevCode = keycode - 8;
+            level = at;
+            return true;
+        }
+    }
+    return false;
+}
+
+void Seat::injectKeysym(const std::string& container, uint64_t source, uint32_t keysym, bool isPressed) {
+    auto id = std::make_pair(source, keysym);
+    auto typed = injectedKeysyms_.find(id);
+    if (!isPressed && typed != injectedKeysyms_.end()) {
+        InjectedKeysym done = std::move(typed->second);
+        injectedKeysyms_.erase(typed);
+        injectKey(container, source, done.evdevCode, false);
+        for (auto it = done.modifiers.rbegin(); it != done.modifiers.rend(); ++it) injectKey(container, source, *it, false);
+        return;
+    }
+    if (!isPressed || typed != injectedKeysyms_.end() || !isInjectionTarget(container)) return;
+    InjectedKeysym next;
+    uint32_t level = 0;
+    if (!findKeysym(keysym, next.evdevCode, level)) return;
+    for (uint32_t modifier : kLevelModifiers[level]) {
+        if (std::find(pressedKeys_.begin(), pressedKeys_.end(), modifier) != pressedKeys_.end()) continue;
+        injectKey(container, source, modifier, true);
+        next.modifiers.push_back(modifier);
+    }
+    injectKey(container, source, next.evdevCode, true);
+    injectedKeysyms_[id] = std::move(next);
+}
+
+void Seat::releaseInjected(uint64_t source) {
+    for (auto it = injectedKeysyms_.begin(); it != injectedKeysyms_.end();) {
+        it = it->first.first == source ? injectedKeysyms_.erase(it) : std::next(it);
+    }
+    auto held = injectedKeys_.find(source);
+    if (held == injectedKeys_.end()) return;
+    std::vector<uint32_t> keys = held->second;
+    for (auto it = keys.rbegin(); it != keys.rend(); ++it) injectKey({}, source, *it, false);
 }
 
 void Seat::setKeyboardFocus(WindowId id, bool isFocused) {

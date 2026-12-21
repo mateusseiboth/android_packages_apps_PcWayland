@@ -571,6 +571,21 @@
             android:name=".NotificationActionReceiver"
             android:exported="false" />
 
+        <!-- The global shortcuts of Linux apps, where the person removes them (LinuxShortcuts): from an app's
+             ConfigureShortcuts and from a Linux app's "App info". -->
+        <activity
+            android:name=".LinuxShortcutsActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation"
+            android:theme="@style/Theme.PcWayland.Invisible" />
+
+        <!-- The Stop button of a remote control notification (LinuxRemoteInput). -->
+        <receiver
+            android:name=".RemoteInputStopReceiver"
+            android:exported="false" />
+
         <!-- The Stop button of a screen cast's notification (ScreenCastSession). -->
         <receiver
             android:name=".ScreenCastStopReceiver"

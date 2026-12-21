@@ -148,8 +148,17 @@ Sent after hello and whenever one changes: the Settings portal's `org.freedeskto
 | `portal.screencast_start` | `app_id`, `display` (0; another display is refused) | a dialog; on yes, display 0 mirrored for the container (see "The cast socket") | none; `width`, `height` and the cast socket (`fds` 1) when 0 |
 | `portal.screencast_stop` | the `id` of the start | ends that cast; a dialog still open for it starts nothing | no answer |
 | `portal.uninhibit` | the `id` of the inhibit | releases it | no answer |
+| `portal.shortcuts_bind` | `app_id`, `ids`, `descriptions`, `triggers` (side by side; a trigger is the shortcuts spec's, `CTRL+ALT+a`, or empty) | a dialog for the shortcuts it does not know for this container and app whose keys are free (none: no dialog); a "yes" keeps them | none; `ids`, `descriptions`, `triggers` of the bound ones (`triggers` as read, `Alt+Space`); a "no" answers 0 with the ones bound before |
+| `portal.shortcuts_list` | `app_id` | nothing | as `shortcuts_bind`, the app's bindings |
+| `portal.shortcuts_active` | `app_id`, `ids`: what the app's sessions hold now, the whole state (empty: none) | takes the keys of those bindings from every window, frees the others | no answer |
+| `portal.shortcuts_configure` | `app_id` | the app's bindings, where the person removes them | no answer |
+| `portal.remote_start` | `app_id`, `keyboard` (true; nothing else is offered) | a dialog; on yes, a notification with Stop while the session runs | none |
+| `portal.remote_key` | the `id` of the start, `keycode` (evdev) or `keysym` (X), `pressed` | the key in the compositor's seat, for the focused Linux window when it is of the peer's container | no answer |
+| `portal.remote_stop` | the `id` of the start | releases its keys, removes its notification | no answer |
 
-`home` is the caller's `$HOME`, `/home/<user>`; anything else is refused. Paths are absolute, inside the
+`home` is the caller's `$HOME`, `/home/<user>`; anything else is refused. A connection holds 4 remote sessions at most;
+a bind request names 32 shortcuts at most. pc-portal sends `shortcuts_active` again after every hello; everything held,
+and every remote session, goes with the connection. Paths are absolute, inside the
 container. A connection holds 32 wake locks at most; they all go when it ends, and pc-portal sends the ones
 it still holds again after the next hello.
 
@@ -161,6 +170,19 @@ portal's (0 done, 1 cancelled by the person, 2 failed).
 A started screen cast: `{"type":"portal.response","id":9,"response":0,"paths":[],"width":1920,"height":1080,"fds":1}`.
 The cast runs until its socket closes on either side, `portal.screencast_stop`, or the end of the connection
 (Android stops every cast of the connection). A connection runs 4 casts at most.
+
+### Android to client: shortcuts and remote control
+
+- `{"type":"portal.shortcut","app_id":"","shortcut":"dictate","activated":true}`: the key of a held shortcut went down
+  (`activated` true) or up (false). pc-portal emits `Activated` or `Deactivated` on every session of that app that
+  bound that id.
+- `{"type":"portal.shortcuts_changed","app_id":"","ids":[...],"descriptions":[...],"triggers":[...]}`: the person
+  removed bindings of the app; these remain. Sent to the peers whose sessions of the app hold shortcuts.
+- `{"type":"portal.remote_stopped","id":12}`: the person stopped the remote session (its notification's Stop). Its keys
+  are released already; pc-portal closes the session.
+
+Android takes a shortcut's keys with a custom input gesture of type `KEY_GESTURE_TYPE_PC_LINUX_SHORTCUT`
+(frameworks/base): reported on the press of the key and on its release, never sent to the focused window.
 
 ### The cast socket
 

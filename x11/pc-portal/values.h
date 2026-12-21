@@ -20,6 +20,9 @@ bool parseAccent(const std::string& hex, Rgb& out);
 // A JSON array of strings, as Android sends paths ("[\"/home/u/a\"]"); empty when it is not one.
 std::vector<std::string> parseStringList(const std::string& json);
 
+// The other way: a JSON array of strings, for a line to Android.
+std::string writeStringList(const std::vector<std::string>& values);
+
 // file:// URI of an absolute path, every byte but unreserved ones and '/' escaped.
 std::string fileUriOf(const std::string& path);
 

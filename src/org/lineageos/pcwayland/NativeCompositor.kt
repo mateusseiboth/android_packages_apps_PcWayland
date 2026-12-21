@@ -276,6 +276,15 @@ object NativeCompositor {
     /** What [container]'s screen reader grabbed: all keys, or modifiers (keysyms) and (keysym, modifiers) pairs; none clears it. */
     @JvmStatic external fun nativeSetKeyGrabs(container: ByteArray, isAllKeys: Boolean, isWatching: Boolean, modifiers: IntArray, keystrokes: IntArray)
 
+    /**
+     * Remote control: a key of [source] (a RemoteDesktop session) for the focused Linux window, pressed only when its
+     * app runs in [container] (UTF-8). [value] is an X keysym when [isKeysym], else an evdev code.
+     */
+    @JvmStatic external fun nativeInjectKey(container: ByteArray, source: Long, value: Int, isKeysym: Boolean, isPressed: Boolean)
+
+    /** Lets go of every key [source] still holds. */
+    @JvmStatic external fun nativeReleaseInjected(source: Long)
+
     @JvmStatic external fun nativeDragOver(window: Int, x: Float, y: Float, types: ByteArray)
     @JvmStatic external fun nativeDragLeave()
     @JvmStatic external fun nativeDragDrop(window: Int, x: Float, y: Float, text: ByteArray?, uriList: ByteArray?)
