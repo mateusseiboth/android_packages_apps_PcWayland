@@ -40,7 +40,10 @@ Linux screen reader (Orca) can run in a container.
   wheel goes to the app (see "System tray").
 - Sound: what the apps play comes out of Android's media volume (see "Audio").
 - The keyboard layout is the one picked for the physical keyboard in Android's settings (dead keys and
-  AltGr included); changing it there changes it for the Linux apps.
+  AltGr included); changing it there changes it for the Linux apps. Ctrl+Space (Ctrl+Shift+Space for the
+  previous one) switches the language in a Linux window too, as in an Android field (#468). With a layout that
+  has no Latin letters (Russian, Greek), Ctrl+N, Ctrl+Q and the other shortcuts still work: the apps find them in
+  a US layout the keymap carries as its second group, as GNOME and KDE do with "us,ru".
 
 ## Architecture
 
@@ -190,7 +193,10 @@ window's surfaces and their input regions), buttons (`BTN_LEFT`...`BTN_EXTRA`), 
 `axis_source` finger, `axis_stop` at the end) and frames.
 Key events send the kernel's scan code (evdev); the xkb keymap is built from Android's layout
 (`native/core/keymap.cc`: four levels per key from `KeyCharacterMap`, a fixed table for keys that type
-nothing) and compiled with the tree's libxkbcommon. Key repeats are the client's (`repeat_info`), with Android's
+nothing, and the US layout as Group2 when the layout types letters but no Latin ones, the group Qt and GTK look
+shortcuts up in) and compiled with the tree's libxkbcommon. Ctrl+Space is not sent to the client:
+KeyGestureController switches the language only with keys the focused window leaves unhandled, and the new
+layout reaches the client as a new keymap. Key repeats are the client's (`repeat_info`), with Android's
 delay and rate (Settings > Keyboard: `key_repeat_timeout`, `key_repeat_delay`, `key_repeat_enabled`) as they are
 when the compositor starts; a change reaches the apps at the next login. Android's system keys never reach the
 apps, and neither does Print Screen: Android takes it for its screenshot only when the focused window leaves it
