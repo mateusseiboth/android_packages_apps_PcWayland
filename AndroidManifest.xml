@@ -524,6 +524,13 @@
             android:exported="true"
             android:readPermission="android.permission.ACCESS_SHORTCUTS" />
 
+        <!-- The Linux games for the game hub (PcGames), behind the same permission as LinuxAppsProvider. -->
+        <provider
+            android:name=".LinuxGamesProvider"
+            android:authorities="org.lineageos.pcwayland.games"
+            android:exported="true"
+            android:readPermission="android.permission.ACCESS_SHORTCUTS" />
+
         <provider
             android:name=".OpenProvider"
             android:authorities="org.lineageos.pcwayland.open"
