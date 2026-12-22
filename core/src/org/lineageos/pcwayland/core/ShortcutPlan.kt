@@ -50,18 +50,23 @@ data class ShortcutPlan(val publish: List<AppShortcut>, val remove: Set<String>,
     companion object {
         fun of(apps: List<LinuxApp>, published: Set<String>): ShortcutPlan {
             val runnable = apps.filter { it.argv.isNotEmpty() }
-            val repeated = runnable.filter { !it.isHidden }.groupBy { it.name }.filterValues { it.size > 1 }
+            val repeated = runnable.sortedBy { it.isHidden }.distinctBy { it.commandKey }.groupBy { it.name }.filterValues { it.size > 1 }
             val entries = runnable
                 .map { AppShortcut(AppShortcut.idOf(it), labelOf(it, repeated[it.name].orEmpty()), it) }
                 .sortedBy { it.label.lowercase() }
-            val shortcuts = entries.filter { !it.app.isHidden }
+            val shortcuts = launcherEntriesOf(entries)
             return ShortcutPlan(shortcuts, published - shortcuts.map { it.id }.toSet(), entries)
         }
+
+        /** The entries the launcher shows: no NoDisplay ones, and one per app when two desktop files run the same Exec. */
+        fun launcherEntriesOf(entries: List<AppShortcut>): List<AppShortcut> =
+            entries.filter { !it.app.isHidden }.distinctBy { it.app.commandKey }
 
         /**
          * The name, then what tells the entries of that name apart: "(Flatpak)" on the Flatpak one when the same
          * container also has it as a distro package (Chromium from Debian and from Flathub), the container when
-         * the name comes from more than one container.
+         * the name comes from more than one container. NoDisplay apps count too, as "Open with" lists them, but
+         * not an alias of another entry (same Exec): it is the same app and listed once.
          */
         private fun labelOf(app: LinuxApp, sameName: List<LinuxApp>): String {
             val isFlatpakTwin = app.isFlatpak && sameName.any { it.container == app.container && !it.isFlatpak }

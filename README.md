@@ -309,6 +309,13 @@ the argv without field codes. Only apps the catalog knows run: no argv travels i
 The catalog (`AppCatalog`, `core/CatalogJson.kt`) keeps every entry `apps` lists with `all`: the launcher
 entries and the `NoDisplay=true` ones, which have no entry but open files. A window is matched to its app by
 `StartupWMClass` first, then the desktop id, then its last dotted part (`core/ShortcutPlan.kt`).
+Two desktop files of one container with the same `Exec` are one app under two ids (Google Chrome's RPM ships
+`com.google.Chrome.desktop`, `NoDisplay=true`, next to `google-chrome.desktop` for the portal's app id): the
+catalog keeps both for matching windows, while the launcher and "Open with" list the app once
+(`LinuxApp.commandKey`, `ShortcutPlan.launcherEntriesOf`, `OpenWith.handlersOf`). Two real installs of one app
+(a distro package and its Flatpak) keep both entries; the Flatpak one is labelled "(Flatpak)". Labels count
+the `NoDisplay` apps too, since "Open with" lists them. `Hidden`, `OnlyShowIn` and `NotShowIn` are applied by
+pc-containerd (`XDG_CURRENT_DESKTOP=CapivaOS`).
 
 **What Launcher3 shows of an app.** Each shortcut's extras carry the app's container and id, its actions
 (`[Desktop Action]` ids and names), `Keywords`, `Categories` and whether a package installed it

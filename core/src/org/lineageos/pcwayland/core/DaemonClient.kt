@@ -69,6 +69,12 @@ data class LinuxApp(
 ) {
     /** Installed with Flatpak (its desktop file comes from Flatpak's exports), not as a package of the distro. */
     val isFlatpak: Boolean get() = source.startsWith("flatpak") || flatpak != null
+
+    /**
+     * What runs, and where: two desktop files of a container with the same Exec are one app under two ids, such
+     * as the NoDisplay com.google.Chrome.desktop Google's RPM ships next to google-chrome.desktop for the portal.
+     */
+    val commandKey: Pair<String, List<String>> get() = container to execArgs.ifEmpty { argv }
 }
 
 data class IconFile<F>(val fd: F, val format: String)

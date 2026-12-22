@@ -12,7 +12,8 @@ object OpenWith {
 
     /**
      * The apps that open [mime], best first: those that declare it, then those that take its whole major type
-     * (image/ *), then for any text type the plain text editors; launcher entries before NoDisplay ones.
+     * (image/ *), then for any text type the plain text editors; launcher entries before NoDisplay ones. An app
+     * whose desktop file is there twice (a NoDisplay alias with the same Exec) is listed once.
      */
     fun handlersOf(entries: List<AppShortcut>, mime: String): List<AppShortcut> {
         val type = mime.lowercase().substringBefore(';').trim()
@@ -23,7 +24,7 @@ object OpenWith {
             { declared -> major == "text" && declared == PLAIN_TEXT },
         )
         val ordered = entries.sortedBy { it.app.isHidden }
-        return matchers.flatMap { matches -> ordered.filter { e -> e.app.mimeTypes.any { matches(it.lowercase()) } } }.distinctBy { it.id }
+        return matchers.flatMap { matches -> ordered.filter { e -> e.app.mimeTypes.any { matches(it.lowercase()) } } }.distinctBy { it.app.commandKey }
     }
 
     /** The major types some app declares, among [MAJOR_TYPES]: the filters to turn on. */
