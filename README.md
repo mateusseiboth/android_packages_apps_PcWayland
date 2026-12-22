@@ -362,6 +362,15 @@ content URI (another volume, an app's own files) is copied through the storage p
 edits that copy. The sender must be able to read the URI itself (`ComponentCaller.checkContentUriPermission`),
 as this app reads any provider; a `file://` URI outside the storage is refused, never read.
 
+### Games
+
+The game hub (PcGames) lists the Linux games next to the Android ones. `LinuxGamesProvider`
+(`content://org.lineageos.pcwayland.games/games`, permission `ACCESS_SHORTCUTS`) gives the launcher entries
+whose desktop file has the `Game` category, Steam included, with their id, label and container, and
+`content://org.lineageos.pcwayland.games/icon/<id>` gives each one's icon from the catalog. The hub opens a game
+through `LaunchAction` with the id in `EXTRA_SHORTCUT`, as launchers do, and its "App info" and "Uninstall"
+through `LinuxAppInfoActivity` and `UninstallActivity`.
+
 ### X11 apps
 
 xwayland-satellite (started by pc-containerd in every container as `xwayland-satellite :0`) runs
