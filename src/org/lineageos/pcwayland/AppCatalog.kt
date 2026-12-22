@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import org.lineageos.pcwayland.core.AppShortcut
 import org.lineageos.pcwayland.core.CatalogJson
 import org.lineageos.pcwayland.core.OpenWith
+import org.lineageos.pcwayland.core.ShortcutPlan
 import org.lineageos.pcwayland.core.Svg
 import java.io.File
 import java.io.FileDescriptor
@@ -29,7 +30,7 @@ class AppCatalog(private val context: Context) {
     fun entries(): List<AppShortcut> = CatalogJson.read(runCatching { listFile.readText() }.getOrDefault(""))
 
     /** The apps with a launcher entry. */
-    fun shortcuts(): List<AppShortcut> = entries().filter { !it.app.isHidden }
+    fun shortcuts(): List<AppShortcut> = ShortcutPlan.launcherEntriesOf(entries())
 
     fun save(entries: List<AppShortcut>) {
         listFile.writeText(CatalogJson.write(entries))
