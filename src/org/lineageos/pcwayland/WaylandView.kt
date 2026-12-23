@@ -297,7 +297,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         if (scrolls) gestures.holdEnd(event.eventTime, isCancelled = true)
         if (ends) gestures.holdEnd(event.eventTime, isCancelled = false)
         if (scrolls) sendFingerScroll(event, density)
-        if (ends) sendFingerStop(event.eventTime)
+        if (ends) NativeCompositor.nativeScrollStop(window, AXIS_SOURCE_FINGER, event.eventTime)
         return true
     }
 
@@ -310,12 +310,6 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
         val total = samples.fold(0f to 0f) { sum, sample -> (sum.first + sample.first) to (sum.second + sample.second) }
         for (motion in PointerMapping.fingerScroll(total.first, total.second, density)) {
             NativeCompositor.nativeAxis(window, motion.axis, motion.value.toFloat(), motion.value120, AXIS_SOURCE_FINGER, event.eventTime)
-        }
-    }
-
-    private fun sendFingerStop(timeMs: Long) {
-        for (axis in listOf(PointerMapping.AXIS_VERTICAL, PointerMapping.AXIS_HORIZONTAL)) {
-            NativeCompositor.nativeAxisStop(window, axis, AXIS_SOURCE_FINGER, timeMs)
         }
     }
 
