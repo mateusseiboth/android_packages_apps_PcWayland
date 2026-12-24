@@ -304,7 +304,9 @@ updates are not cut by ShortcutManager's daily limit for background apps. Launch
 its `Path=` folder with the Wayland environment (`core/Launch.kt`): `core/DesktopExec.kt` fills the Exec
 template the daemon sends (`apps` version 2, `exec_args`: field codes kept) with the files to open, `%F`/`%U`
 as many words, `%f`/`%u` once per file, `%i`/`%c`/`%k` from the entry; with an older daemon it falls back to
-the argv without field codes. Only apps the catalog knows run: no argv travels in an intent.
+the argv without field codes. Only apps the catalog knows run: no argv travels in an intent. The app's output
+goes to the container's session log, `/var/tmp/pc-portal.log` (`exec` with `log`, PcTerminal's PROTOCOL.md), whose
+end Diagnostics puts in its log zip: an app that opens no window says why there.
 
 The catalog (`AppCatalog`, `core/CatalogJson.kt`) keeps every entry `apps` lists with `all`: the launcher
 entries and the `NoDisplay=true` ones, which have no entry but open files. A window is matched to its app by

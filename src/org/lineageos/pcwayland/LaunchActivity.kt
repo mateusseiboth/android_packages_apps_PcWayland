@@ -88,7 +88,8 @@ class LaunchActivity : Activity() {
                 // The network first: the container may be stopped, or running on an older network. The VPN goes
                 // along so the app follows it like one started from the Terminal (the container's own setting).
                 client.start(shortcut.app.container, findDnsServers(context), findVpnNetwork(context))
-                client.exec(shortcut.app.container, argv, Launch.environment(), shortcut.app.workDir)
+                // Its output goes to the session's log: a bug report shows why an app opened no window.
+                client.exec(shortcut.app.container, argv, Launch.environment(), shortcut.app.workDir, log = true)
             }
             if (result is DaemonResult.Ok) return
             val message = when {

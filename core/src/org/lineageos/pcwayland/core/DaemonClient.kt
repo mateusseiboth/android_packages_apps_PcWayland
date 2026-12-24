@@ -116,10 +116,13 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
         (if (dns.isEmpty()) emptyMap() else mapOf("dns" to dns)) +
             (if (vpn == null) emptyMap() else mapOf("vpn_net_id" to vpn.netId, "vpn_dns" to vpn.dns))
 
-    /** Runs [argv] without a terminal, in [cwd] (null: the home). */
-    fun exec(container: String, argv: List<String>, env: Map<String, String>, cwd: String? = null): DaemonResult<Long> {
+    /**
+     * Runs [argv] without a terminal, in [cwd] (null: the home). With [log] its output goes to the session's log, which
+     * Diagnostics collects (PcTerminal's PROTOCOL.md, exec); else to /dev/null.
+     */
+    fun exec(container: String, argv: List<String>, env: Map<String, String>, cwd: String? = null, log: Boolean = false): DaemonResult<Long> {
         val fields = mapOf("cmd" to "exec", "name" to container, "argv" to argv, "env" to env, "pty" to false) +
-            listOfNotNull(cwd?.let { "cwd" to it })
+            listOfNotNull(cwd?.let { "cwd" to it }, ("log" to true).takeIf { log })
         return request(fields) { reply -> (reply["pid"] as? Number)?.toLong() ?: 0L }
     }
 
