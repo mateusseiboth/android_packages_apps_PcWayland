@@ -75,9 +75,19 @@ sealed interface PortalRequest {
         val mimeTypes: List<String>,
     ) : PortalRequest
 
-    /** A file to save, named [name], made by the picker in the person's storage. */
-    data class SaveFile(override val id: Long, val home: String, val title: String, val name: String, val mimeType: String) :
-        PortalRequest
+    /**
+     * A file to save, named [name], made by the picker in the person's storage. [folder] is where the picker opens,
+     * inside the storage ("Documents/Reports"; empty: the picker's own choice), the folder of the file being saved
+     * over when the app named one.
+     */
+    data class SaveFile(
+        override val id: Long,
+        val home: String,
+        val title: String,
+        val name: String,
+        val mimeType: String,
+        val folder: String = "",
+    ) : PortalRequest
 
     /** The screen, saved into the home's Pictures/Screenshots. */
     data class Screenshot(override val id: Long, val home: String) : PortalRequest
@@ -143,7 +153,7 @@ sealed interface PortalRequest {
                 homeOf(m)?.let { OpenFiles(id, it, titleOf(m), m.flag("multiple"), m.flag("directory"), typesOf(m)) }
             },
             "save_file" to { m, id ->
-                homeOf(m)?.let { SaveFile(id, it, titleOf(m), OpenWith.safeNameOf(m.string("name").orEmpty()), mimeOf(m)) }
+                homeOf(m)?.let { SaveFile(id, it, titleOf(m), OpenWith.safeNameOf(m.string("name").orEmpty()), mimeOf(m), folderOf(m)) }
             },
             "screenshot" to { m, id -> homeOf(m)?.let { Screenshot(id, it) } },
             "print" to { m, id -> Print(id, titleOf(m)) },
@@ -196,6 +206,9 @@ sealed interface PortalRequest {
         }
 
         private fun textOf(message: BridgeMessage, key: String) = message.string(key).orEmpty().take(MAX_TEXT_CHARS)
+
+        // A container path in the storage, as the storage names it; anything else (another place, a climb out) is none.
+        private fun folderOf(message: BridgeMessage) = message.string("folder")?.let(FileUris::storagePathOf).orEmpty()
 
         private fun mimeOf(message: BridgeMessage) = message.string("mime")?.lowercase()?.takeIf { MIME.matches(it) }.orEmpty()
 

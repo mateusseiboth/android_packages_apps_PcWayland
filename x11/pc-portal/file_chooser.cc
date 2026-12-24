@@ -2,6 +2,7 @@
 // shared home (/home/<user> is the person's storage; other documents are copied into it first), which go
 // back as file:// URIs.
 #include <cstdlib>
+#include <cstring>
 
 #include "portal.h"
 
@@ -105,22 +106,55 @@ int onOpenFile(sd_bus_message* m, void* userdata, sd_bus_error*) {
     return portal.ask(m, call.handle, id, line, writeUris);
 }
 
+// A path as the portal sends it (ay, ended by a NUL byte); another type leaves it empty.
+int readPathVariant(sd_bus_message* m, std::string& out) {
+    int r = sd_bus_message_enter_container(m, 'v', "ay");
+    if (r < 0) {
+        int skipped = sd_bus_message_skip(m, "v");
+        return skipped < 0 ? skipped : 0;
+    }
+    const void* bytes = nullptr;
+    size_t size = 0;
+    if ((r = sd_bus_message_read_array(m, 'y', &bytes, &size)) < 0) return r;
+    const char* text = static_cast<const char*>(bytes);
+    if (text && size > 0) out.assign(text, strnlen(text, size));
+    return sd_bus_message_exit_container(m);
+}
+
+// Where the picker opens and the name it offers: saving over a file (current_file, an editor's Save of a file
+// it opened) opens in that file's folder with its name, so picking it saves over it.
+struct Target {
+    std::string folder;
+    std::string name;
+};
+
+Target targetOf(const std::string& folder, const std::string& file, const char* name) {
+    const size_t slash = file.rfind('/');
+    if (slash == std::string::npos) return {folder, name};
+    return {file.substr(0, slash), *name ? std::string(name) : file.substr(slash + 1)};
+}
+
 // The picker makes the file (an empty one) where the person chose; the app then writes it.
 int onSaveFile(sd_bus_message* m, void* userdata, sd_bus_error*) {
     auto& portal = *static_cast<Portal*>(userdata);
     Call call;
     const char* name = "";
+    std::string folder, file;
     Types current;
     int r = readCall(m, call);
     if (r >= 0) r = readOptions(m, {
         {"current_name", [&](sd_bus_message* v) { return readVariant(v, 's', &name); }},
+        {"current_folder", [&](sd_bus_message* v) { return readPathVariant(v, folder); }},
+        {"current_file", [&](sd_bus_message* v) { return readPathVariant(v, file); }},
         {"current_filter", [&](sd_bus_message* v) { return readCurrentFilter(v, current); }},
     });
     if (r < 0) return r;
+    const Target target = targetOf(folder, file, name);
     uint64_t id = portal.nextId();
     JsonObject line;
     line.text("type", "portal.save_file").number("id", int64_t(id)).text("home", home()).text("title", call.title);
-    line.text("name", name).text("mime", current.mimes.empty() ? "" : current.mimes.front());
+    line.text("name", target.name).text("folder", target.folder);
+    line.text("mime", current.mimes.empty() ? "" : current.mimes.front());
     return portal.ask(m, call.handle, id, line, writeUris);
 }
 

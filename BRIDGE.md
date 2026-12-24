@@ -140,7 +140,7 @@ Sent after hello and whenever one changes: the Settings portal's `org.freedeskto
 | Type | Members | Android | Answer `paths` |
 | --- | --- | --- | --- |
 | `portal.open_file` | `home`, `title`, `multiple`, `directory`, `types` (mime types, `*/*` for any) | the document picker (`ACTION_OPEN_DOCUMENT`, or `ACTION_OPEN_DOCUMENT_TREE` for a folder) | the files in the shared home; a document of another provider is copied into `.cache/pc-wayland/open` first; a folder must be of the storage |
-| `portal.save_file` | `home`, `title`, `name`, `mime` (may be empty) | `ACTION_CREATE_DOCUMENT`, which makes the file | its path; a file made outside the storage is removed and the answer is 2 |
+| `portal.save_file` | `home`, `title`, `name`, `mime` (may be empty), `folder` (where the picker opens: the folder of `current_file`, else `current_folder`; may be empty) | `ACTION_CREATE_DOCUMENT`, which makes the file, opened in `folder` when it is in the storage | its path; a file made outside the storage is removed and the answer is 2 |
 | `portal.screenshot` | `home` | a capture of the display, saved as `Pictures/Screenshots/Screenshot_<date>-<time>.png` | that file |
 | `portal.print` | `title`, `fd` 0, `fds` 1: the PDF | Android's print dialog | none (1 when nothing was printed) |
 | `portal.access` | `app_id`, `title`, `subtitle`, `body`, `grant_label`, `deny_label` | a dialog; empty labels are Android's | none (0 granted, 1 denied) |

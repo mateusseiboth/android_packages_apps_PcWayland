@@ -675,7 +675,9 @@ missing file, 3 when the FIFO is missing, 4 when refused or nobody reads it for 
   - **FileChooser**: `OpenFile` (files or a folder, the filters' mime types) and `SaveFile` open Android's
     document picker (`PortalActivity`). Files of the person's storage are already in the shared home; other
     documents (Drive, another app) are copied into `.cache/pc-wayland/open` first (`FileBridge`). A folder and a
-    saved file must be in the storage. The app gets `file://` URIs.
+    saved file must be in the storage. `SaveFile` of a file the app names (`current_file`, an editor saving a file
+    it opened) opens the picker in that file's folder with its name (`EXTRA_INITIAL_URI`), so picking it saves over
+    it; `current_folder` alone opens that folder (#486). The app gets `file://` URIs.
   - **Settings**: `org.freedesktop.appearance`: `color-scheme` (Android's dark mode: 1, else 2), `accent-color`
     (`system_accent1_500`) and `contrast` (1 for Android's high contrast level), sent after hello and on every
     configuration or contrast change, and signalled with `SettingChanged`.

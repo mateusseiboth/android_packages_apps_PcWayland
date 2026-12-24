@@ -14,6 +14,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.provider.DocumentsContract
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import org.lineageos.pcwayland.core.PortalRequest
@@ -97,7 +98,11 @@ class PortalActivity : Activity() {
         val type = request.mimeType.ifEmpty { MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: BINARY_TYPE }
         return Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type)
             .putExtra(Intent.EXTRA_TITLE, request.name)
+            .apply { request.folder.takeIf { it.isNotEmpty() }?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, folderUriOf(it)) } }
     }
+
+    // A folder of the storage as Android's storage provider names it ("primary:<path>").
+    private fun folderUriOf(folder: String): Uri = DocumentsContract.buildDocumentUri(STORAGE_AUTHORITY, "$STORAGE_ROOT:$folder")
 
     private fun urisOf(data: Intent?): List<Uri> {
         val clip = data?.clipData ?: return listOfNotNull(data?.data)
@@ -222,6 +227,10 @@ class PortalActivity : Activity() {
         private const val REQUEST_DOCUMENTS = 1
         private const val ANY_TYPE = "*/*"
         private const val BINARY_TYPE = "application/octet-stream"
+        private const val STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+
+        /** ExternalStorageProvider's id of the person's own storage (/storage/emulated/<user>). */
+        private const val STORAGE_ROOT = "primary"
 
         fun intentOf(context: Context, token: String): Intent =
             Intent(context, PortalActivity::class.java).putExtra(EXTRA_TOKEN, token)
