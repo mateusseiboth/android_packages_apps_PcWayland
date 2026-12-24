@@ -50,4 +50,20 @@
     <string name="not_responding_title">%1$s 无响应</string>
     <string name="not_responding_close">关闭应用</string>
     <string name="not_responding_wait">等待</string>
+    <string name="app_info_shortcuts">全局快捷键</string>
+    <string name="shortcuts_title">要允许 %1$s 使用全局快捷键吗？</string>
+    <string name="shortcuts_title_unknown">要允许 %1$s 中的应用使用全局快捷键吗？</string>
+    <string name="shortcuts_refused">不可用，以下按键已被占用：%1$s</string>
+    <string name="shortcuts_unavailable">此 Linux 应用请求的按键已被占用，请在该应用中改选其他按键。</string>
+    <string name="shortcuts_list_title">Linux 应用的全局快捷键</string>
+    <string name="shortcuts_none">尚无全局快捷键。</string>
+    <string name="shortcuts_remove">移除</string>
+    <string name="shortcuts_close">关闭</string>
+    <string name="remote_title">要允许 %1$s 在 Linux 窗口中输入吗？</string>
+    <string name="remote_title_unknown">要允许 %1$s 中的应用在 Linux 窗口中输入吗？</string>
+    <string name="remote_message">在你从通知中停止之前，它可以在当前聚焦的 Linux 窗口中输入和粘贴内容。</string>
+    <string name="remote_channel">应用输入</string>
+    <string name="remote_active">%1$s 可以在 Linux 窗口中输入</string>
+    <string name="remote_active_text">点按“停止”即可结束。</string>
+    <string name="remote_stop">停止</string>
 </resources>
