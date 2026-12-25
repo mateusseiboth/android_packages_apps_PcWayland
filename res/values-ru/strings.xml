@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Приложения Linux</string>
+    <string name="apps_refresh">Обновить</string>
+    <string name="apps_empty">Приложений Linux пока нет. Создайте контейнер в «Терминале» и установите приложения там.</string>
+    <string name="launch_failed">Не удалось открыть %1$s. Проверьте его контейнер в «Терминале».</string>
+    <string name="daemon_unreachable">Служба контейнеров Linux не отвечает. Перезагрузите устройство и повторите попытку.</string>
+    <string name="windows_unavailable">Окна Linux сейчас недоступны. Перезагрузите устройство и повторите попытку.</string>
+    <string name="open_link_failed">Нет приложения, которое может открыть эту ссылку. Установите браузер и повторите попытку.</string>
+    <string name="open_file_missing">Файл не найден среди ваших файлов. Сохраните его в домашней папке и повторите попытку.</string>
+    <string name="open_file_failed">Нет приложения, которое может открыть этот файл. Установите приложение для этого типа файлов и повторите попытку.</string>
+    <string name="notification_group">%1$s (Linux)</string>
+    <string name="open_with_label">Приложение Linux</string>
+    <string name="open_with_title">Открыть с помощью</string>
+    <string name="open_with_none">Ни одно приложение Linux не открывает этот тип файлов. Установите такое приложение в контейнере и повторите попытку.</string>
+    <string name="open_with_denied">Этот файл нельзя открыть в приложении Linux. Сохраните его среди своих файлов и откройте оттуда.</string>
+    <string name="open_with_unreadable">Не удалось прочитать файл. Сохраните его среди своих файлов и повторите попытку.</string>
+    <string name="app_info_open">Открыть</string>
+    <string name="app_info_uninstall">Удалить</string>
+    <string name="app_info_container">Контейнер</string>
+    <string name="app_info_package">Пакет</string>
+    <string name="app_info_version">Версия</string>
+    <string name="app_info_entry">Запись в меню запуска</string>
+    <string name="app_info_command">Команда</string>
+    <string name="app_info_loading">Поиск…</string>
+    <string name="app_info_no_package">Нет</string>
+    <string name="uninstall_title">Удалить %1$s?</string>
+    <string name="uninstall_message">Пакет %1$s будет удалён из контейнера %2$s.</string>
+    <string name="uninstall_confirm">Удалить</string>
+    <string name="uninstall_cancel">Отмена</string>
+    <string name="uninstall_no_package">Приложение «%1$s» было установлено не из пакета. Удалите его в «Терминале».</string>
+    <string name="uninstall_channel">Удаление приложений Linux</string>
+    <string name="uninstall_running">Удаление %1$s</string>
+    <string name="uninstall_done">Удалено: %1$s</string>
+    <string name="uninstall_failed">Не удалось удалить %1$s. Повторите попытку в «Терминале».</string>
+    <string name="portal_choose_storage">Выберите место в хранилище этого устройства.</string>
+    <string name="portal_print_failed">Этот документ нельзя напечатать.</string>
+    <string name="portal_print_job">Документ Linux</string>
+    <string name="portal_access_grant">Разрешить</string>
+    <string name="portal_access_deny">Отклонить</string>
+    <string name="drag_default_label">Объект</string>
+    <string name="not_responding_title">%1$s не отвечает</string>
+    <string name="not_responding_close">Закрыть приложение</string>
+    <string name="not_responding_wait">Подождать</string>
+</resources>
