@@ -1,7 +1,9 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "tests/check.hh"
 #include "tests/harness.hh"
@@ -95,12 +97,15 @@ static void fingerScrollIsContinuousAndEndsWithStop() {
     Fixture f;
     f.seat().pointerMotion(f.id, 10, 10, 1);
     f.seat().pointerAxis(f.id, WL_POINTER_AXIS_VERTICAL_SCROLL, 3, 0, WL_POINTER_AXIS_SOURCE_FINGER, 2);
-    f.seat().pointerAxisStop(f.id, WL_POINTER_AXIS_VERTICAL_SCROLL, WL_POINTER_AXIS_SOURCE_FINGER, 3);
+    f.seat().pointerScrollStop(f.id, WL_POINTER_AXIS_SOURCE_FINGER, 3);
     f.client.roundtrip();
     CHECK(f.logged("source 1"));
     CHECK(f.logged("axis 0 3"));
-    CHECK(f.logged("stop 0"));
     CHECK(!f.logged("value120 0"));
+    // Both axes stop in one frame.
+    const std::vector<std::string>& log = f.client.events.log;
+    const std::vector<std::string> end = {"source 1", "stop 0", "stop 1", "frame"};
+    CHECK(log.size() >= end.size() && std::equal(end.begin(), end.end(), log.end() - end.size()));
 }
 
 static void theKeymapAndRepeatArriveWithTheKeyboard() {

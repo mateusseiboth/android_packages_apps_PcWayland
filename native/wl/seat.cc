@@ -557,13 +557,16 @@ void Seat::pointerAxis(WindowId id, uint32_t axis, double value, int32_t value12
     sendPointerFrame(pointerFocus_->client());
 }
 
-void Seat::pointerAxisStop(WindowId id, uint32_t axis, uint32_t source, uint32_t timeMs) {
+// Both axes in one frame: Chromium 156 starts a fling at every frame with a stop, so a second frame,
+// with no motion left to measure, replaces the fling with one of no speed.
+void Seat::pointerScrollStop(WindowId id, uint32_t source, uint32_t timeMs) {
     if (!pointerFocus_ || pointerWindow_ != id) return;
     forPointers(pointerFocus_->client(), [&](wl_resource* r) {
         int version = wl_resource_get_version(r);
         if (version < WL_POINTER_AXIS_STOP_SINCE_VERSION) return;
         wl_pointer_send_axis_source(r, source);
-        wl_pointer_send_axis_stop(r, timeMs, axis);
+        wl_pointer_send_axis_stop(r, timeMs, WL_POINTER_AXIS_VERTICAL_SCROLL);
+        wl_pointer_send_axis_stop(r, timeMs, WL_POINTER_AXIS_HORIZONTAL_SCROLL);
     });
     sendPointerFrame(pointerFocus_->client());
 }

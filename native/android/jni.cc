@@ -387,9 +387,9 @@ void nativeAxis(JNIEnv*, jclass, jint window, jint axis, jfloat value, jint valu
     });
 }
 
-void nativeAxisStop(JNIEnv*, jclass, jint window, jint axis, jint source, jlong timeMs) {
+void nativeScrollStop(JNIEnv*, jclass, jint window, jint source, jlong timeMs) {
     post([=](Server& server, Presenter&) {
-        server.seat().pointerAxisStop(WindowId(window), uint32_t(axis), uint32_t(source), uint32_t(timeMs));
+        server.seat().pointerScrollStop(WindowId(window), uint32_t(source), uint32_t(timeMs));
     });
 }
 
@@ -696,7 +696,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeMotion", "(IFFJ)V", reinterpret_cast<void*>(nativeMotion)},
     {"nativeButton", "(IIZJ)V", reinterpret_cast<void*>(nativeButton)},
     {"nativeAxis", "(IIFIIJ)V", reinterpret_cast<void*>(nativeAxis)},
-    {"nativeAxisStop", "(IIIJ)V", reinterpret_cast<void*>(nativeAxisStop)},
+    {"nativeScrollStop", "(IIJ)V", reinterpret_cast<void*>(nativeScrollStop)},
     {"nativeLeave", "(I)V", reinterpret_cast<void*>(nativeLeave)},
     {"nativeRelative", "(IFFFFJ)V", reinterpret_cast<void*>(nativeRelative)},
     {"nativeKey", "(IIZJ)V", reinterpret_cast<void*>(nativeKey)},
