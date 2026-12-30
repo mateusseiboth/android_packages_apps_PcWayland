@@ -2,10 +2,11 @@
 <resources>
     <style name="Theme.PcWayland" parent="@android:style/Theme.DeviceDefault.DayNight" />
 
-    <!-- A Linux window: no action bar, a dark backdrop until the client's first frame. -->
-    <style name="Theme.PcWayland.Window" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+    <!-- A Linux window: no action bar, a dark backdrop until the client's first frame. Day or night with the
+         system: the caption takes light or dark from the theme's background color. -->
+    <style name="Theme.PcWayland.Window" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:windowNoTitle">true</item>
     </style>
 
     <!-- An activity that only shows a dialog (Open with, Uninstall): no window of its own. -->

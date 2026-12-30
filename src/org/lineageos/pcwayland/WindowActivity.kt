@@ -104,6 +104,8 @@ open class WindowActivity : Activity() {
     // A new size may fill the display without its bars: the client's maximized state follows it.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Light or dark may have changed: the caption follows the task description.
+        updateTaskDescription()
         sendDisplay()
         sendStates()
         // Moved, resized or its display's bars changed: popups open from the new place.
@@ -129,7 +131,15 @@ open class WindowActivity : Activity() {
         // The icon the app gave its window wins; without one (or after it took it back) it is the desktop file's.
         val icon = record.clientIcon ?: AppCatalog(this).bitmapForAppId(record.appId)
         @Suppress("DEPRECATION")
-        setTaskDescription(ActivityManager.TaskDescription(label, icon))
+        val description = ActivityManager.TaskDescription(label, icon)
+        description.setBackgroundColor(themeBackground())
+        setTaskDescription(description)
+    }
+
+    // Read again each time: the Activity handles a switch between light and dark itself (configChanges uiMode).
+    private fun themeBackground(): Int {
+        val values = obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground))
+        return values.getColor(0, 0).also { values.recycle() }
     }
 
     /**
