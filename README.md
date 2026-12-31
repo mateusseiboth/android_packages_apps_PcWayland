@@ -684,8 +684,10 @@ wants (all keys, its modifiers such as Insert or Caps Lock, its listed combinati
 modifiers is held) never reaches the focused app or the keyboard state, and comes back to Orca as `KeyEvent`.
 While a container has a screen reader connected, TalkBack stays quiet over its windows (the window's content is not
 an accessibility node, so Android says the title once when the window opens and nothing more); turn it off with
-`settings put secure pc_linux_quiet_talkback 0`. Terminal's Devices page can start Orca with each container
-(`screen_reader` in pc-containerd's `features`). Needs `orca` and `at-spi2-core` in the container.
+`settings put secure pc_linux_quiet_talkback 0`. Terminal's Settings page has "Screen reader for Linux apps" (off by
+default; it turns on by itself once while TalkBack is on): pc-containerd then installs `orca`, `espeak-ng` and
+`speech-dispatcher` with each distribution's package manager and starts Orca with each container (`screen_reader` in
+pc-containerd's `features`, lineage-pc-updates#34).
 
 ### Audio
 
