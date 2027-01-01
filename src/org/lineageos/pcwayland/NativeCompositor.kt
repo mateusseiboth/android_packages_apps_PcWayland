@@ -208,7 +208,7 @@ object NativeCompositor {
     /** One step of Android's input method for [window]'s text field. */
     fun sendImeEdit(window: Int, edit: ImeEdit) = nativeImeEdit(
         window, edit.preedit?.encodeToByteArray(), edit.preeditCursor, edit.preeditCursor, edit.commit.encodeToByteArray(),
-        edit.deleteBefore, edit.deleteAfter, edit.isSubmit,
+        edit.deleteBefore, edit.deleteAfter, edit.isSubmit, edit.keysBefore, edit.keysAfter,
     )
 
     @JvmStatic
@@ -355,9 +355,12 @@ object NativeCompositor {
     /** Android could not start the drag a Linux app asked for. */
     @JvmStatic external fun nativeDragFailed()
 
-    /** zwp_text_input_v3 events and a done: a null [preedit] hides it; offsets and lengths are UTF-8 bytes. */
+    /**
+     * zwp_text_input_v3 events and a done: a null [preedit] hides it; offsets and lengths are UTF-8 bytes. The
+     * [keysBefore] Backspaces and [keysAfter] Deletes reach the client first, and the rest once it has read them.
+     */
     @JvmStatic external fun nativeImeEdit(
         window: Int, preedit: ByteArray?, cursorBegin: Int, cursorEnd: Int, commit: ByteArray, deleteBefore: Int,
-        deleteAfter: Int, isSubmit: Boolean,
+        deleteAfter: Int, isSubmit: Boolean, keysBefore: Int, keysAfter: Int,
     )
 }

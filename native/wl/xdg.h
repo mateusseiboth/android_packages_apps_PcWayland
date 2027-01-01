@@ -225,6 +225,8 @@ private:
 void offsetOfGeometry(const XdgSurface* xdg, int32_t& x, int32_t& y);
 
 void registerXdgShell(Server& server);
+// xdg_wm_base.ping to [client]'s wm_base; false when it has none. The pong goes to TextInput::onPong.
+bool pingClient(wl_client* client, uint32_t serial);
 void registerDecorations(Server& server);
 
 }  // namespace pcwl

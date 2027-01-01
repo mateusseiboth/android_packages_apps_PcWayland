@@ -15,6 +15,8 @@ namespace pcwl {
 namespace {
 
 constexpr uint32_t kTextInputVersion = 2;
+// A client that never answers the ping (none of its objects is an xdg_wm_base) still gets the rest of an edit.
+constexpr int kHoldTimeoutMs = 200;
 
 // Requests before an enter or after a leave change only state that the next enter throws away.
 TextInput::Binding* bindingOf(wl_resource* r) { return static_cast<TextInput::Binding*>(wl_resource_get_user_data(r)); }
@@ -97,7 +99,10 @@ void sendEditV3(TextInput::Binding& binding, const ImeEdit& edit, bool canSubmit
     zwp_text_input_v3_send_done(r, serial);
 }
 
-const TextInput::Dialect kDialectV3 = {wantsFocusV3, enterV3, leaveV3, sendEditV3};
+// A done with no preedit_string: the client drops its preedit.
+void hidePreeditV3(TextInput::Binding& binding) { zwp_text_input_v3_send_done(binding.resource, binding.state.serial()); }
+
+const TextInput::Dialect kDialectV3 = {wantsFocusV3, enterV3, leaveV3, sendEditV3, hidePreeditV3};
 
 
 void destroyBinding(wl_resource* r) {
@@ -140,10 +145,12 @@ TextInput::TextInput(Seat& seat) : seat_(seat) {
     wl_global_create(seat.server().display(), &zwp_text_input_manager_v3_interface, kTextInputVersion, this,
                      bindManager);
     createTextInputV1Global(seat.server().display(), this);
+    holdTimer_ = wl_event_loop_add_timer(seat.server().loop(), &TextInput::onHoldTimeout, this);
 }
 
 TextInput::~TextInput() {
     for (Binding* binding : bindings_) binding->owner = nullptr;
+    wl_event_source_remove(holdTimer_);
 }
 
 void TextInput::addBinding(Binding* binding) {
@@ -154,6 +161,7 @@ void TextInput::addBinding(Binding* binding) {
 void TextInput::removeBinding(Binding* binding) {
     std::erase(bindings_, binding);
     if (active_ != binding) return;
+    dropHeld();
     active_ = nullptr;
     report(TextInputFields{});
 }
@@ -171,6 +179,7 @@ void TextInput::leave(Binding& binding) {
 
 void TextInput::setFocus(Surface* surface, WindowId window) {
     if (surface == focus_ && window == window_) return;
+    dropHeld();
     if (active_) report(TextInputFields{});
     active_ = nullptr;
     for (Binding* binding : bindings_) {
@@ -190,6 +199,7 @@ void TextInput::onSurfaceGone(Surface& surface) {
         if (binding->activated && surface.isAncestorOf(binding->activated)) binding->activated = nullptr;
     }
     if (!focus_ || !surface.isAncestorOf(focus_)) return;
+    dropHeld();
     if (active_) report(TextInputFields{});
     active_ = nullptr;
     for (Binding* binding : bindings_) {
@@ -211,6 +221,7 @@ void TextInput::onCommitted(Binding& binding, bool isChanged) {
         return;
     }
     if (active_ != &binding) return;
+    dropHeld();
     active_ = nullptr;
     report(fields);
 }
@@ -285,7 +296,63 @@ void TextInput::reportToAndroid(const TextInputFields& fields, bool isNewField) 
 
 void TextInput::sendEdit(WindowId window, const ImeEdit& edit) {
     if (!active_ || window != window_ || !active_->entered) return;
+    if (isHolding_) return held_.push_back(edit);
+    apply(edit);
+}
+
+// Keys go at once, after the preedit leaves; the rest of the edit waits until the client has read them.
+void TextInput::apply(const ImeEdit& edit) {
+    if (!edit.keysBefore && !edit.keysAfter) return sendNow(edit);
+    if (active_->hasPreedit) active_->dialect->hidePreedit(*active_);
+    active_->hasPreedit = false;
+    seat_.sendImeKeys(edit.keysBefore, edit.keysAfter);
+    ImeEdit rest = edit;
+    rest.keysBefore = 0;
+    rest.keysAfter = 0;
+    if (rest.hasText()) held_.push_front(rest);
+    holdUntilRead();
+}
+
+void TextInput::sendNow(const ImeEdit& edit) {
+    active_->hasPreedit = edit.preedit && !edit.preedit->text.empty();
     active_->dialect->sendEdit(*active_, edit, active_->state.current().canSubmit());
+}
+
+// The client answers a ping once it has read everything sent before it, the keys included.
+void TextInput::holdUntilRead() {
+    isHolding_ = true;
+    pingSerial_ = seat_.server().nextSerial();
+    pingClient(wl_resource_get_client(active_->resource), pingSerial_);
+    wl_event_source_timer_update(holdTimer_, kHoldTimeoutMs);
+}
+
+void TextInput::onPong(wl_client* client, uint32_t serial) {
+    if (!isHolding_ || serial != pingSerial_ || !active_ || wl_resource_get_client(active_->resource) != client) return;
+    release();
+}
+
+int TextInput::onHoldTimeout(void* data) {
+    auto* self = static_cast<TextInput*>(data);
+    if (self->isHolding_ && self->active_) self->release();
+    return 0;
+}
+
+// What waited goes in order, until an edit with keys holds again.
+void TextInput::release() {
+    isHolding_ = false;
+    wl_event_source_timer_update(holdTimer_, 0);
+    while (!held_.empty() && !isHolding_) {
+        ImeEdit next = std::move(held_.front());
+        held_.pop_front();
+        apply(next);
+    }
+}
+
+// The field went away: nothing that waited belongs to the next one.
+void TextInput::dropHeld() {
+    held_.clear();
+    isHolding_ = false;
+    wl_event_source_timer_update(holdTimer_, 0);
 }
 
 }  // namespace pcwl

@@ -116,7 +116,11 @@ void sendEdit(Binding& binding, const ImeEdit& edit, bool) {
     if (edit.preedit) sendPreedit(r, serial, *edit.preedit);
 }
 
-const TextInput::Dialect kDialectV1 = {wantsFocus, enter, leave, sendEdit};
+void hidePreedit(Binding& binding) {
+    zwp_text_input_v1_send_preedit_string(binding.resource, binding.clientSerial, "", "");
+}
+
+const TextInput::Dialect kDialectV1 = {wantsFocus, enter, leave, sendEdit, hidePreedit};
 
 void createTextInput(wl_client* client, wl_resource* manager, uint32_t id) {
     wl_resource* resource =

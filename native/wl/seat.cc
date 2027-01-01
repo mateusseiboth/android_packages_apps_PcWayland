@@ -72,6 +72,8 @@ public:
 namespace {
 
 constexpr uint32_t kSeatVersion = 9;
+constexpr uint32_t kEvdevBackspace = 14;  // KEY_BACKSPACE
+constexpr uint32_t kEvdevDelete = 111;    // KEY_DELETE
 constexpr uint32_t kRelativePointerVersion = 1;
 constexpr uint32_t kConstraintsVersion = 1;
 constexpr uint32_t kCursorShapeVersion = 2;
@@ -674,6 +676,22 @@ void Seat::key(WindowId id, uint32_t evdevCode, bool isPressed, uint32_t timeMs)
     uint32_t serial = server_.nextSerial();
     forKeyboards(keyboardFocus_->client(), [&](wl_resource* r) { wl_keyboard_send_key(r, serial, timeMs, evdevCode, state); });
     if (modsChanged) sendModifiers(keyboardFocus_->client());
+}
+
+void Seat::sendImeKeys(uint32_t backspaces, uint32_t deletes) {
+    if (!keyboardFocus_) return;
+    restoreKeymap();
+    wl_client* client = keyboardFocus_->client();
+    auto tap = [&](uint32_t code) {
+        if (std::find(pressedKeys_.begin(), pressedKeys_.end(), code) != pressedKeys_.end()) return;
+        uint32_t now = server_.nowMs();
+        for (uint32_t state : {WL_KEYBOARD_KEY_STATE_PRESSED, WL_KEYBOARD_KEY_STATE_RELEASED}) {
+            uint32_t serial = server_.nextSerial();
+            forKeyboards(client, [&](wl_resource* r) { wl_keyboard_send_key(r, serial, now, code, state); });
+        }
+    };
+    for (uint32_t i = 0; i < backspaces; i++) tap(kEvdevBackspace);
+    for (uint32_t i = 0; i < deletes; i++) tap(kEvdevDelete);
 }
 
 // ---- virtual keyboards ----

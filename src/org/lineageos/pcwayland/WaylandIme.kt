@@ -37,6 +37,16 @@ class WaylandIme(private val view: View, private val window: Int) {
 
     val isEnabled get() = report?.isEnabled == true
 
+    /** Android's keyboard shows a preedit in the field: Backspace is its own (PreImeKeys). */
+    val isComposing get() = field.composing.isNotEmpty()
+
+    /** A Backspace ([isForward]: Delete) went from the keyboard straight to the client. */
+    fun onDeleteKey(isForward: Boolean) {
+        field.text ?: return
+        field.onDeleteKey(isForward)
+        updateSelection()
+    }
+
     fun onTextInput(next: TextFieldReport) {
         val previous = report
         report = next
@@ -124,10 +134,9 @@ class WaylandIme(private val view: View, private val window: Int) {
             return true
         }
 
-        override fun setComposingRegion(start: Int, end: Int): Boolean {
-            send(field.setComposingRegion(start, end) ?: return false)
-            return true
-        }
+        // Composing again text already in the field takes it out first, and Firefox leaves delete_surrounding_text
+        // undone (#794): the word would stay and come back doubled. The keyboard goes on without it.
+        override fun setComposingRegion(start: Int, end: Int) = false
 
         override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
             send(field.commit(text.toString()))
@@ -139,13 +148,10 @@ class WaylandIme(private val view: View, private val window: Int) {
             return true
         }
 
-        // Without the client's text the bytes are unknown, and a plain deletion is the client's own Backspace
-        // (InputField.deleteSurrounding): the keys do it.
+        // Mostly the client's own Backspace and Delete (InputField.deleteSurrounding), sent by the compositor with
+        // the rest of the edit, so a replacement's commit never lands before its deletion.
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-            field.deleteSurrounding(beforeLength, afterLength)?.let { send(it); return true }
-            repeat(beforeLength) { sendKey(KeyEvent.KEYCODE_DEL) }
-            repeat(afterLength) { sendKey(KeyEvent.KEYCODE_FORWARD_DEL) }
-            field.text?.let { updateSelection() }
+            send(field.deleteSurrounding(beforeLength, afterLength))
             return true
         }
 

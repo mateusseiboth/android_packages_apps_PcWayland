@@ -12,6 +12,7 @@
 #include "wl/outputs.h"
 #include "wl/seat.h"
 #include "wl/server.h"
+#include "wl/text_input.h"
 #include "xdg-decoration-unstable-v1-server-protocol.h"
 #include "xdg-shell-server-protocol.h"
 
@@ -111,7 +112,7 @@ void wmGetXdgSurface(wl_client* client, wl_resource* r, uint32_t id, wl_resource
     XdgSurface::create(serverOf(r), surface, client, uint32_t(wl_resource_get_version(r)), id, r);
 }
 
-void wmPong(wl_client*, wl_resource*, uint32_t) {}
+void wmPong(wl_client* client, wl_resource* r, uint32_t serial) { serverOf(r).seat().textInput().onPong(client, serial); }
 
 const struct xdg_wm_base_interface kWmBaseImpl = {wmDestroy, wmCreatePositioner, wmGetXdgSurface, wmPong};
 
@@ -900,6 +901,20 @@ void bindDecorationManager(wl_client* client, void* data, uint32_t version, uint
 }
 
 }  // namespace
+
+bool pingClient(wl_client* client, uint32_t serial) {
+    wl_resource* base = nullptr;
+    wl_client_for_each_resource(
+            client,
+            [](wl_resource* r, void* found) {
+                if (!wl_resource_instance_of(r, &xdg_wm_base_interface, &kWmBaseImpl)) return WL_ITERATOR_CONTINUE;
+                *static_cast<wl_resource**>(found) = r;
+                return WL_ITERATOR_STOP;
+            },
+            &base);
+    if (base) xdg_wm_base_send_ping(base, serial);
+    return base != nullptr;
+}
 
 void registerXdgShell(Server& server) {
     wl_global_create(server.display(), &xdg_wm_base_interface, kWmBaseVersion, &server, bindWmBase);

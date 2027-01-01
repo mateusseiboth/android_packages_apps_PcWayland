@@ -25,7 +25,9 @@ data class EditorType(val inputType: Int, val imeOptions: Int)
 
 /**
  * One step of Android's input method for a Linux text field, as zwp_text_input_v3 events: the preedit
- * (null: none) with its cursor, the committed text and the bytes deleted around the cursor (UTF-8).
+ * (null: none) with its cursor, the committed text and the bytes deleted around the cursor (UTF-8). The
+ * [keysBefore] Backspaces and [keysAfter] Deletes reach the client first, as its own keys, and the rest once
+ * it has read them.
  */
 data class ImeEdit(
     val preedit: String? = null,
@@ -34,6 +36,8 @@ data class ImeEdit(
     val deleteBefore: Int = 0,
     val deleteAfter: Int = 0,
     val isSubmit: Boolean = false,
+    val keysBefore: Int = 0,
+    val keysAfter: Int = 0,
 )
 
 /** zwp_text_input_v3's content hint and purpose to Android's InputType and EditorInfo.imeOptions. */
@@ -173,32 +177,25 @@ class InputField {
     fun finishComposing(): ImeEdit? = composing.takeIf { it.isNotEmpty() }?.let(::commit)
 
     /**
-     * Null when the caller deletes with keys: the text is not known, or nothing is composed or selected. A plain
-     * deletion is the client's own Backspace and Delete, which every client takes; Firefox leaves
-     * delete_surrounding_text undone (#794). The mirror follows either way.
+     * Deletes around the selection, the preedit staying. With nothing selected it is the client's own Backspace
+     * and Delete, one per character: Firefox leaves delete_surrounding_text undone and selects the text instead, so
+     * the next letter replaced it (#794). Around a selection a key would take the selection itself: the bytes go.
      */
-    fun deleteSurrounding(before: Int, after: Int): ImeEdit? {
-        val known = text ?: return null
-        val isPlain = composing.isEmpty() && cursor == anchor
-        val start = startOfCodePoint(known, (selectionStart() - before).coerceAtLeast(0))
-        val end = endOfCodePoint(known, (selectionEnd() + after).coerceAtMost(known.length))
-        val edit = ImeEdit(deleteBefore = bytes(known.substring(start, selectionStart())), deleteAfter = bytes(known.substring(selectionEnd(), end)))
-        text = known.substring(0, start) + known.substring(selectionStart(), selectionEnd()) + known.substring(end)
-        moveSelection(start, start + selectionEnd() - selectionStart())
-        return withPreedit(edit).takeUnless { isPlain }
+    fun deleteSurrounding(before: Int, after: Int): ImeEdit {
+        val known = text ?: return withPreedit(ImeEdit(keysBefore = before, keysAfter = after))
+        val isPlain = cursor == anchor
+        val (removedBefore, removedAfter) = removeAround(known, before, after)
+        val keys = ImeEdit(keysBefore = codePoints(removedBefore), keysAfter = codePoints(removedAfter))
+        val bytes = ImeEdit(deleteBefore = bytes(removedBefore), deleteAfter = bytes(removedAfter))
+        return withPreedit(if (isPlain) keys else bytes)
     }
 
-    /** The text in [start, end) (around the cursor, nothing composed) becomes the preedit; null when not possible. */
-    fun setComposingRegion(start: Int, end: Int): ImeEdit? {
-        val known = text ?: return null
-        val from = minOf(start, end)
-        val to = maxOf(start, end)
-        if (composing.isNotEmpty() || from < 0 || to > known.length || cursor != anchor || cursor !in from..to) return null
-        val edit = ImeEdit(deleteBefore = bytes(known.substring(from, cursor)), deleteAfter = bytes(known.substring(cursor, to)))
-        composing = known.substring(from, to)
-        text = known.substring(0, from) + known.substring(to)
-        moveSelection(from, from)
-        return withPreedit(edit)
+    /** The client got a Backspace ([isForward]: Delete) straight from the keyboard: the mirror follows. */
+    fun onDeleteKey(isForward: Boolean) {
+        val known = text ?: return
+        if (cursor != anchor) return replaceSelection("")
+        val after = if (isForward) 1 else 0
+        removeAround(known, 1 - after, after)
     }
 
     fun textBeforeCursor(count: Int): String = editorText.let { it.substring((editorCursor - count).coerceAtLeast(0), editorCursor) }
@@ -209,6 +206,16 @@ class InputField {
 
     private fun withPreedit(edit: ImeEdit) =
         if (composing.isEmpty()) edit else edit.copy(preedit = composing, preeditCursor = bytes(composing))
+
+    // The characters around the selection go (whole code points); returns what went before it and after it.
+    private fun removeAround(known: String, before: Int, after: Int): Pair<String, String> {
+        val start = startOfCodePoint(known, (selectionStart() - before).coerceAtLeast(0))
+        val end = endOfCodePoint(known, (selectionEnd() + after).coerceAtMost(known.length))
+        val removed = known.substring(start, selectionStart()) to known.substring(selectionEnd(), end)
+        text = known.substring(0, start) + known.substring(selectionStart(), selectionEnd()) + known.substring(end)
+        moveSelection(start, start + selectionEnd() - selectionStart())
+        return removed
+    }
 
     private fun replaceSelection(newText: String) {
         val known = text ?: return
@@ -235,6 +242,8 @@ class InputField {
     private fun charsIn(utf8: ByteArray, byteOffset: Int) = utf8.copyOfRange(0, byteOffset.coerceIn(0, utf8.size)).decodeToString().length
 
     private fun bytes(s: String) = s.encodeToByteArray().size
+
+    private fun codePoints(s: String) = s.codePointCount(0, s.length)
 
     private fun startOfCodePoint(s: String, index: Int) = if (index in 1 until s.length && s[index].isLowSurrogate()) index - 1 else index
 

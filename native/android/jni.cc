@@ -751,15 +751,18 @@ void nativeAddActivationToken(JNIEnv* env, jclass, jstring token) {
 }
 
 // One step of Android's input method for the window's text field (WaylandView's InputConnection): a
-// null preedit hides it, byte offsets and lengths are UTF-8.
+// null preedit hides it, byte offsets and lengths are UTF-8; Backspaces and Deletes go first, as keys.
 void nativeImeEdit(JNIEnv* env, jclass, jint window, jbyteArray preedit, jint cursorBegin, jint cursorEnd,
-                   jbyteArray commit, jint deleteBefore, jint deleteAfter, jboolean isSubmit) {
+                   jbyteArray commit, jint deleteBefore, jint deleteAfter, jboolean isSubmit, jint keysBefore,
+                   jint keysAfter) {
     ImeEdit edit;
     if (preedit) edit.preedit = Preedit{utf8Of(env, preedit), cursorBegin, cursorEnd};
     edit.commit = utf8Of(env, commit);
     edit.deleteBefore = uint32_t(std::max(deleteBefore, 0));
     edit.deleteAfter = uint32_t(std::max(deleteAfter, 0));
     edit.isSubmit = isSubmit;
+    edit.keysBefore = uint32_t(std::max(keysBefore, 0));
+    edit.keysAfter = uint32_t(std::max(keysAfter, 0));
     post([window, edit = std::move(edit)](Server& server, Presenter&) {
         server.seat().textInput().sendEdit(WindowId(window), edit);
     });
@@ -814,7 +817,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeSetKeyGrabs", "([BZZ[I[I)V", reinterpret_cast<void*>(nativeSetKeyGrabs)},
     {"nativeInjectKey", "([BJIZZ)V", reinterpret_cast<void*>(nativeInjectKey)},
     {"nativeReleaseInjected", "(J)V", reinterpret_cast<void*>(nativeReleaseInjected)},
-    {"nativeImeEdit", "(I[BII[BIIZ)V", reinterpret_cast<void*>(nativeImeEdit)},
+    {"nativeImeEdit", "(I[BII[BIIZII)V", reinterpret_cast<void*>(nativeImeEdit)},
 };
 
 }  // namespace

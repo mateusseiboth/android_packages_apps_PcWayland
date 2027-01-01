@@ -70,6 +70,9 @@ public:
                           uint32_t locked, uint32_t group);
     void releaseVirtualKeyboard(const void* owner);
     void restoreKeymap();
+    // Android's keyboard deleting in the focused client's field: Backspace and Delete, each pressed and
+    // released. A key held on the keyboard is left alone (the client repeats it).
+    void sendImeKeys(uint32_t backspaces, uint32_t deletes);
 
     // Touch screen fingers ([id] is Android's pointer id). A finger on a client that bound no wl_touch
     // moves the pointer and holds the left button instead (one finger at a time). [touchFrame] ends the
