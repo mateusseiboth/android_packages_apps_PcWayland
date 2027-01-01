@@ -139,6 +139,47 @@ class AudioIdleTest {
         assertEquals(AudioIdle.IDLE_WAIT_MS, idle.waitMs())
     }
 
+    // A container's sink writes silence while nothing plays (PipeWire 0.3.48 runs it with nothing linked): silence
+    // is quiet, so the track pauses and goes as it does without data.
+    @Test
+    fun silenceIsQuiet() {
+        idle.onData(nowMs = 0)
+        assertEquals(AudioIdle.Step.Keep, idle.onPcm(nowMs = 100, pcm = ByteArray(8), length = 8))
+        assertEquals(true, idle.isPlaying)
+        assertEquals(AudioIdle.Step.Pause, idle.onPcm(nowMs = 250, pcm = ByteArray(8), length = 8))
+        assertEquals(false, idle.isPlaying)
+        assertEquals(AudioIdle.Step.Release, idle.onPcm(nowMs = 5_000, pcm = ByteArray(8), length = 8))
+    }
+
+    @Test
+    fun silenceAloneNeverStartsATrack() {
+        assertEquals(AudioIdle.Step.Keep, idle.onPcm(nowMs = 0, pcm = ByteArray(8), length = 8))
+        assertEquals(false, idle.isPlaying)
+    }
+
+    @Test
+    fun soundStartsTheTrackAndResumesIt() {
+        val sound = byteArrayOf(0, 0, 1, 0)
+        assertEquals(AudioIdle.Step.Play, idle.onPcm(nowMs = 0, pcm = sound, length = 4))
+        assertEquals(true, idle.isPlaying)
+        idle.onPcm(nowMs = 250, pcm = ByteArray(4), length = 4)
+        assertEquals(AudioIdle.Step.Play, idle.onPcm(nowMs = 300, pcm = sound, length = 4))
+    }
+
+    @Test
+    fun onlyTheBytesGivenAreLookedAt() {
+        assertEquals(true, AudioIdle.isSilent(byteArrayOf(0, 0, 0, 0, 7), 4))
+        assertEquals(false, AudioIdle.isSilent(byteArrayOf(0, 0, 0, 7), 4))
+    }
+
+    @Test
+    fun byDefaultTheTrackGoesAfterTwoSecondsOfQuiet() {
+        val idle = AudioIdle()
+        idle.onData(nowMs = 0)
+        assertEquals(AudioIdle.Step.Pause, idle.onQuiet(nowMs = 1_999))
+        assertEquals(AudioIdle.Step.Release, idle.onQuiet(nowMs = 2_000))
+    }
+
     @Test
     fun aLostTrackStartsAgainWithTheNextData() {
         idle.onData(nowMs = 0)

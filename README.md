@@ -712,13 +712,15 @@ the folder and the pipes are next to the label, in PcTerminal's `containerd/sepo
   writer is never far ahead, and hands whole frames to its own `AudioPlayer`: an `AudioTrack` with
   `USAGE_MEDIA`/`CONTENT_TYPE_MUSIC`, low latency mode and a 60 ms buffer (or Android's minimum when larger). One
   track per container, so Android mixes two containers playing at once. A gap of 200 ms pauses the track (a
-  silent source makes no underruns), 5 s of quiet release it, and new data starts it again (`core/AudioOut.kt`:
-  format, frame cutting, idle policy). One track per PipeWire stream is not possible with a pipe sink: the
+  silent source makes no underruns), 2 s of quiet release it, and new data starts it again (`core/AudioOut.kt`:
+  format, frame cutting, idle policy). Digital silence counts as quiet: a sink that writes only zeros (an old
+  PipeWire runs it with nothing playing, see "Old PipeWire") never holds Android's mixer, and so the PC, awake. One track per PipeWire stream is not possible with a pipe sink: the
   container's PipeWire mixes its own apps.
 - **Microphone.** The container's default source (`android-mic`) reads raw PCM, **S16LE, 48000 Hz, mono** from
   `.in`. PipeWire's pipe source reads only while its stream runs, that is while a Linux app captures from it.
   `MicIn` keeps 5 ms of silence in the (non-blocking, one page) FIFO while idle and looks every 100 ms: once the
-  source took it, it starts an `AudioRecord` (`MediaRecorder.AudioSource.MIC`, attributed to this app, which holds
+  source took it twice in a row (a fresh probe each time, `ReaderProbe`, so a source that ran for a moment does not
+  count), it starts an `AudioRecord` (`MediaRecorder.AudioSource.MIC`, attributed to this app, which holds
   `RECORD_AUDIO`; Android shows its microphone indicator) and writes 10 ms chunks; when the FIFO stays full for
   300 ms the app stopped capturing, and the recording stops and what is left in the FIFO is dropped
   (`core/AudioOut.kt`, `MicInFormat`). At most about 42 ms of sound wait in the pipe.
@@ -1167,7 +1169,7 @@ The XML files are in `protocol/` (wayland-protocols 1.50, wlroots 0.18.2 for the
 make -C native test         # 135 C++ tests: core units, and the server driven by a real Wayland client
 make -C native memcheck     # the same under valgrind (leaks and invalid accesses fail)
 make -C x11/pc-audio test   # pc-audio: the pipe tunnels read from pc-containerd's pipewire.conf.d, idle tunnels
-core/run_tests.sh           # 91 JUnit tests of core/ (external/kotlinc, JUnit from prebuilts)
+core/run_tests.sh           # 150 JUnit tests of core/ (external/kotlinc, JUnit from prebuilts)
 python3 -m unittest discover -s tests   # UI strings: both languages, placeholders, no em dash
 tools/typecheck_native.sh   # native/ for Android (NDK clang + the tree's newer headers), syntax only
 tools/typecheck.sh          # Kotlin against a previous build's framework.jar and core-libart.jar

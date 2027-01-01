@@ -16,13 +16,15 @@ import org.lineageos.pcwayland.core.MicChoice
 import org.lineageos.pcwayland.core.MicInFormat
 import org.lineageos.pcwayland.core.MicPipe
 import org.lineageos.pcwayland.core.PcmFormat
+import org.lineageos.pcwayland.core.ReaderProbe
 import java.io.FileDescriptor
 
 /**
  * One microphone pipe of [container]: records with AudioRecord into the FIFO at [path] (`<container>.in`, which
  * PipeWire's `android-mic` source reads, or `<container>.in.<id>` of one Android input, [device]) only while that
  * source reads, so Android shows its microphone indicator only while a Linux app captures. Idle, a few ms of
- * silence wait in the FIFO; when the source takes them, the container's microphone choice decides ([MicAccess]):
+ * silence wait in the FIFO; when the source takes them twice in a row ([ReaderProbe]: a source that ran for a moment
+ * takes them once), the container's microphone choice decides ([MicAccess]):
  * allow records, deny feeds silence, ask feeds silence while the person has not answered. When the FIFO stays
  * full ([MicInFormat.READER_GONE_MS]), it stops.
  */
@@ -80,16 +82,23 @@ class MicIn(
         }
     }
 
-    // True once the source took the probe; false when stopped first.
+    // True once the source keeps taking the probe; false when stopped first.
     private fun waitForReader(fd: FileDescriptor): Boolean {
         drain(fd)
-        write(fd, ByteArray(pipe.probeBytes), pipe.probeBytes)
+        writeProbe(fd)
+        val probe = ReaderProbe(pipe)
         while (isRunning) {
             Thread.sleep(MicInFormat.IDLE_POLL_MS)
-            if (pipe.isReading(queued(fd))) return true
+            when (probe.onPoll(queued(fd))) {
+                ReaderProbe.Step.RECORD -> return true
+                ReaderProbe.Step.PROBE_AGAIN -> writeProbe(fd)
+                ReaderProbe.Step.WAIT -> Unit
+            }
         }
         return false
     }
+
+    private fun writeProbe(fd: FileDescriptor) = write(fd, ByteArray(pipe.probeBytes), pipe.probeBytes)
 
     private fun record(fd: FileDescriptor): Boolean {
         val recorder = runCatching(::buildRecord).onFailure { Log.w(TAG, "mic-in: ${it.message}") }.getOrNull()

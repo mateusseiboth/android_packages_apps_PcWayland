@@ -89,9 +89,11 @@ class PcmFrames(capacity: Int, private val frameBytes: Int = AudioOutFormat.FRAM
 
 /**
  * When the AudioTrack plays, pauses and goes away. A short gap keeps it playing; a longer one pauses it
- * (no underrun reports while the source is silent); some seconds of quiet release it until new data.
+ * (no underrun reports while the source is silent); two seconds of quiet release it until new data. Digital
+ * silence is quiet too ([onPcm]): a container's sink that writes only zeros (PipeWire 0.3.48 runs it with nothing
+ * linked) does not keep Android's mixer, and so the PC, awake.
  */
-class AudioIdle(private val pauseAfterMs: Long = 200, private val releaseAfterMs: Long = 5_000) {
+class AudioIdle(private val pauseAfterMs: Long = 200, private val releaseAfterMs: Long = 2_000) {
     sealed interface Step {
         object Keep : Step
         object Play : Step
@@ -107,6 +109,13 @@ class AudioIdle(private val pauseAfterMs: Long = 200, private val releaseAfterMs
 
     private var track: Track = Track.Gone
     private var lastDataMs = 0L
+
+    /** The track plays: what comes is written to it (silence too, so the sound keeps its timing). */
+    val isPlaying get() = track == Track.Playing
+
+    /** The first [length] bytes of [pcm] came: sound is data, silence is quiet. */
+    fun onPcm(nowMs: Long, pcm: ByteArray, length: Int): Step =
+        if (isSilent(pcm, length)) onQuiet(nowMs) else onData(nowMs)
 
     fun onData(nowMs: Long): Step {
         lastDataMs = nowMs
@@ -134,5 +143,8 @@ class AudioIdle(private val pauseAfterMs: Long = 200, private val releaseAfterMs
     companion object {
         const val BUSY_WAIT_MS = 50
         const val IDLE_WAIT_MS = 1_000
+
+        /** Only zeros in the first [length] bytes. */
+        fun isSilent(pcm: ByteArray, length: Int) = (0 until length).all { pcm[it] == 0.toByte() }
     }
 }

@@ -95,6 +95,27 @@ class MicPipe(val format: PcmFormat) {
 }
 
 /**
+ * Whether PipeWire's source reads a microphone pipe of [pipe], from the probe of silence left in it
+ * ([MicPipe.probeBytes]), looked at every [MicInFormat.IDLE_POLL_MS]: the probe must be taken [takesToRecord] times in a
+ * row, a fresh one each time. A source that runs for a moment takes one (PipeWire 0.3.48 starts a pipe tunnel with
+ * nothing linked until pc-audio stops it again); one a Linux app records from takes every one.
+ */
+class ReaderProbe(private val pipe: MicPipe, private val takesToRecord: Int = 2) {
+    enum class Step { WAIT, PROBE_AGAIN, RECORD }
+
+    private var taken = 0
+
+    /** What to do with [queuedBytes] in the pipe after a poll. */
+    fun onPoll(queuedBytes: Int): Step {
+        taken = if (pipe.isReading(queuedBytes)) taken + 1 else 0
+        if (taken == 0) return Step.WAIT
+        if (taken < takesToRecord) return Step.PROBE_AGAIN
+        taken = 0
+        return Step.RECORD
+    }
+}
+
+/**
  * The bridge's "audio" service (BRIDGE.md): x11/pc-audio in each container makes a PipeWire pipe sink for every
  * Android output and a pipe source for every input that Android announces here, and asks for an Android player of
  * its own for each Linux app (when the person turned that on). The pipes are FIFOs the app makes in the audio

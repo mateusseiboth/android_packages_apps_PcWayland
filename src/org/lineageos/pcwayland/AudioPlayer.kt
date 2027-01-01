@@ -45,9 +45,9 @@ class PlayerControl(device: AudioDeviceInfo? = null, gain: Float = 1f, private v
 }
 
 /**
- * The AudioTrack a sound pipe plays on (media usage), started on the first data, paused on a gap and released after
- * some quiet ([AudioIdle]). [format] is the pipe's; [control] holds its output and gain. Used from the audio thread
- * only.
+ * The AudioTrack a sound pipe plays on (media usage), started on the first sound, paused on a gap or on silence and
+ * released after two seconds of either ([AudioIdle]). [format] is the pipe's; [control] holds its output and gain.
+ * Used from the audio thread only.
  */
 class AudioPlayer(
     private val format: PcmFormat = AudioFormats.PLAYBACK,
@@ -64,9 +64,13 @@ class AudioPlayer(
         AudioIdle.Step.Release to ::release,
     )
 
-    /** Plays the first [length] bytes of [pcm] (whole frames); blocks while the track is full. */
+    /**
+     * Plays the first [length] bytes of [pcm] (whole frames); blocks while the track is full. Silence is played only
+     * while the track plays: a paused track would block the write.
+     */
     fun play(pcm: ByteArray, length: Int) {
-        steps.getValue(idle.onData(SystemClock.elapsedRealtime()))()
+        steps.getValue(idle.onPcm(SystemClock.elapsedRealtime(), pcm, length))()
+        if (!idle.isPlaying) return
         val playing = track ?: return
         applyControl(playing)
         val written = playing.write(pcm, 0, length, AudioTrack.WRITE_BLOCKING)

@@ -80,6 +80,38 @@ class MicPipeTest {
     }
 }
 
+class ReaderProbeTest {
+    private val pipe = MicPipe(AudioFormats.MICROPHONE)
+    private val probe = ReaderProbe(pipe)
+
+    @Test
+    fun aProbeLeftInThePipeWaits() {
+        assertEquals(ReaderProbe.Step.WAIT, probe.onPoll(pipe.probeBytes))
+    }
+
+    @Test
+    fun theSourceRecordsOnceItTakesTwoProbesInARow() {
+        assertEquals(ReaderProbe.Step.PROBE_AGAIN, probe.onPoll(0))
+        assertEquals(ReaderProbe.Step.RECORD, probe.onPoll(0))
+    }
+
+    // PipeWire 0.3.48 starts a pipe source with nothing linked for a moment, until pc-audio stops it: it takes one
+    // probe, not the next.
+    @Test
+    fun aSourceThatRanForAMomentStartsOver() {
+        assertEquals(ReaderProbe.Step.PROBE_AGAIN, probe.onPoll(0))
+        assertEquals(ReaderProbe.Step.WAIT, probe.onPoll(pipe.probeBytes))
+        assertEquals(ReaderProbe.Step.PROBE_AGAIN, probe.onPoll(0))
+    }
+
+    @Test
+    fun eachRecordingNeedsItsOwnTwoProbes() {
+        probe.onPoll(0)
+        probe.onPoll(0)
+        assertEquals(ReaderProbe.Step.PROBE_AGAIN, probe.onPoll(0))
+    }
+}
+
 class AudioBridgeTest {
     @Test
     fun fifosAreNamedByContainerKindAndDevice() {
