@@ -734,6 +734,12 @@ the folder and the pipes are next to the label, in PcTerminal's `containerd/sepo
   (`setCommunicationDevice`) while its source records. Devices come and go with Android's: a sink or source
   appears when a device is plugged in and goes when it is unplugged. The pipes of a container go when its
   `pc-audio` disconnects; stale ones of an earlier process are removed at the next hello.
+- **Old PipeWire** (before 0.3.52, such as Ubuntu 22.04's 0.3.48, #794). `libpipewire-module-pipe-tunnel` came in
+  0.3.52, so an older PipeWire skips the default "Android" sink and "Android microphone" source of pc-containerd's
+  `pipewire.conf.d/pc-android.conf` (they are `nofail`). pc-audio lists PipeWire's modules when it connects; with
+  no pipe tunnel among them it reads the pipe tunnels' `args` from that same file (`x11/pc-audio/tunnels.cc`) and
+  loads them in its own process with the bundle's module, as it does for the other devices. The names, formats and
+  priorities stay the file's, so `android` and `android-mic` are still the defaults.
 - **Linux apps in Android's app volume** (`Settings.Secure pc_linux_audio_per_app`, on by default; PcSound's sound
   panel turns it on with "Separate volume for each Linux app", or `settings put secure pc_linux_audio_per_app 1`). pc-audio reads each playback stream's `application.name` and
   `application.process.binary`, and a Flatpak's app id (`pipewire.access.portal.app_id`: inside the sandbox the
@@ -1148,6 +1154,7 @@ The XML files are in `protocol/` (wayland-protocols 1.50, wlroots 0.18.2 for the
 ```sh
 make -C native test         # 135 C++ tests: core units, and the server driven by a real Wayland client
 make -C native memcheck     # the same under valgrind (leaks and invalid accesses fail)
+make -C x11/pc-audio test   # pc-audio: the pipe tunnels read from pc-containerd's pipewire.conf.d
 core/run_tests.sh           # 91 JUnit tests of core/ (external/kotlinc, JUnit from prebuilts)
 python3 -m unittest discover -s tests   # UI strings: both languages, placeholders, no em dash
 tools/typecheck_native.sh   # native/ for Android (NDK clang + the tree's newer headers), syntax only

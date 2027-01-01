@@ -2,7 +2,9 @@
 // PipeWire. Android announces each of its outputs and inputs with a FIFO it made; this loads one
 // libpipewire-module-pipe-tunnel per device, in its own context, so every Android device is a sink or a source of
 // its own. With per-app players on, each Linux app's stream that follows the default "Android" sink is moved
-// (metadata target.object) to a pipe sink of its own, which Android plays on a player named after the app.
+// (metadata target.object) to a pipe sink of its own, which Android plays on a player named after the app. When the
+// container's PipeWire has no pipe tunnel module (before 0.3.52), the default "android" sink and "android-mic"
+// source of pc-containerd's pipewire.conf.d are loaded here too (tunnels.h).
 #pragma once
 
 #include <pipewire/extensions/metadata.h>
@@ -10,6 +12,7 @@
 #include <pipewire/pipewire.h>
 
 #include <cstdint>
+#include <list>
 #include <map>
 #include <memory>
 #include <set>
@@ -74,6 +77,7 @@ public:
     void onStreamInfo(Stream& stream, const pw_node_info* info);
     void onMetadataProperty(uint32_t subject, const char* key, const char* value);
     void onCoreError(uint32_t id, int res, const char* message);
+    void onCoreDone(uint32_t id, int seq);
 
 private:
     bool connectPipeWire();
@@ -81,6 +85,8 @@ private:
     void keepPipeWire();
     bool load(Module& module);
     void unload(Module& module);
+    void loadDefaults();
+    void unloadDefaults();
     void tidy();
     int msUntilWork() const;
     int msUntilTidy() const;
@@ -115,6 +121,10 @@ private:
     spa_hook metadataListener_{};
     uint64_t nextPipeWireMs_ = 0;
     bool isPipeWireLost_ = false;
+    int registrySync_ = -1;          // the sync that ends the registry's first listing
+    bool hasServerTunnel_ = false;   // PipeWire loaded the pipe tunnel module: the default pipes are its own
+    bool isDefaultsPending_ = false;
+    std::list<Module> defaults_;     // the default pipes, when PipeWire could not load them
 
     pcnotify::Bridge bridge_;
     uint64_t readyConnection_ = 0;

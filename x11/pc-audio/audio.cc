@@ -8,6 +8,8 @@
 #include <cstring>
 #include <iterator>
 
+#include "tunnels.h"
+
 namespace pcaudio {
 namespace {
 
@@ -17,7 +19,7 @@ using pcnotify::nowMs;
 using pcnotify::quoted;
 
 constexpr char kService[] = "audio";
-constexpr char kAndroidSink[] = "android";  // the container's default sink (pc-containerd's pipewire.conf.d)
+constexpr char kAndroidSink[] = "android";  // the container's default sink (pc-containerd's pipewire.conf.d, tunnels.h)
 constexpr char kAppNodePrefix[] = "android-app-";
 constexpr char kAudioDir[] = "/run/pc-wayland/audio/";
 constexpr char kTargetKey[] = "target.object";
@@ -98,6 +100,7 @@ pw_core_events makeCoreEvents() {
     pw_core_events events{};
     events.version = PW_VERSION_CORE_EVENTS;
     events.error = [](void* data, uint32_t id, int, int res, const char* message) { audioOf(data).onCoreError(id, res, message); };
+    events.done = [](void* data, uint32_t id, int seq) { audioOf(data).onCoreDone(id, seq); };
     return events;
 }
 
@@ -222,6 +225,8 @@ bool Audio::connectPipeWire() {
     pw_core_add_listener(core_, &coreListener_, &kCoreEvents, this);
     registry_ = pw_core_get_registry(core_, PW_VERSION_REGISTRY, 0);
     pw_registry_add_listener(registry_, &registryListener_, &kRegistryEvents, this);
+    hasServerTunnel_ = false;
+    registrySync_ = pw_core_sync(core_, PW_ID_CORE, 0);
     for (auto& [node, module] : devices_) load(module);
     return true;
 }
@@ -229,6 +234,7 @@ bool Audio::connectPipeWire() {
 // Everything that lived on the connection goes; the devices' arguments stay, for the next one.
 void Audio::disconnectPipeWire() {
     for (auto& [node, module] : devices_) unload(module);
+    unloadDefaults();
     releaseApps(isAndroidReady());
     for (auto& [id, stream] : streams_) {
         spa_hook_remove(&stream->listener);
@@ -261,6 +267,13 @@ void Audio::onCoreError(uint32_t id, int res, const char* message) {
     if (id == PW_ID_CORE && res == -EPIPE) isPipeWireLost_ = true;
 }
 
+// The registry has listed every global PipeWire had when we connected, its modules among them.
+void Audio::onCoreDone(uint32_t id, int seq) {
+    if (id != PW_ID_CORE || seq != registrySync_) return;
+    registrySync_ = -1;
+    isDefaultsPending_ = !hasServerTunnel_;
+}
+
 // The module makes its stream on a connection of its own; when PipeWire goes it destroys itself (the listener
 // forgets it). Its failures are logged by libpipewire.
 bool Audio::load(Module& module) {
@@ -281,12 +294,31 @@ void Audio::unload(Module& module) {
     module.module = nullptr;
 }
 
+// PipeWire skipped the pipe tunnels of pc-containerd's file (nofail): the same ones, from the same file, load here.
+void Audio::loadDefaults() {
+    auto args = readPipeTunnelArgs();
+    if (args.empty()) return;
+    std::fprintf(stderr, "pc-audio: PipeWire has no %s, loading the default pipes here\n", kPipeTunnelModule);
+    for (auto& text : args) load(defaults_.emplace_back(Module{text}));
+}
+
+void Audio::unloadDefaults() {
+    for (auto& module : defaults_) unload(module);
+    defaults_.clear();
+    isDefaultsPending_ = false;
+    registrySync_ = -1;
+}
+
 // Modules go only here and in the bridge's handlers, never inside one of PipeWire's callbacks.
 void Audio::tidy() {
     if (isPipeWireLost_) {
         std::fprintf(stderr, "pc-audio: PipeWire went away, connecting again\n");
         isPipeWireLost_ = false;
         disconnectPipeWire();
+    }
+    if (isDefaultsPending_) {
+        isDefaultsPending_ = false;
+        loadDefaults();
     }
     if (isReleasePending_) {
         isReleasePending_ = false;
@@ -303,6 +335,10 @@ void Audio::tidy() {
 
 void Audio::onGlobal(uint32_t id, const char* type, const spa_dict* props) {
     std::string kind = textOf(type);
+    if (kind == PW_TYPE_INTERFACE_Module && textOf(lookup(props, PW_KEY_MODULE_NAME)) == kPipeTunnelModule) {
+        hasServerTunnel_ = true;
+        return;
+    }
     if (kind == PW_TYPE_INTERFACE_Metadata && textOf(lookup(props, PW_KEY_METADATA_NAME)) == "default" && !metadata_) {
         metadata_ = static_cast<pw_metadata*>(pw_registry_bind(registry_, id, PW_TYPE_INTERFACE_Metadata, PW_VERSION_METADATA, 0));
         if (metadata_) pw_metadata_add_listener(metadata_, &metadataListener_, &kMetadataEvents, this);
