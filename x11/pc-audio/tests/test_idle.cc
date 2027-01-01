@@ -90,6 +90,68 @@ void testClearForgetsEverything() {
     CHECK(idle.remove(50) == Ids{});
 }
 
+using Reports = std::vector<pcaudio::IdleTunnels::Report>;
+
+// Android hears of each source once, then whenever a stream is linked to it or its last one goes.
+void testASourceIsReportedFirstUnlinked() {
+    pcaudio::IdleTunnels idle;
+    idle.addSource(40);
+    CHECK(idle.takeReports() == (Reports{{40, false}}));
+    CHECK(idle.takeReports() == Reports{});
+}
+
+void testLinkingAndUnlinkingASourceIsReported() {
+    pcaudio::IdleTunnels idle;
+    idle.addSource(40);
+    idle.takeReports();
+    idle.addLink(50, 40, 60);
+    idle.addLink(51, 40, 61);
+    CHECK(idle.takeReports() == (Reports{{40, true}}));
+    idle.remove(50);
+    CHECK(idle.takeReports() == Reports{});
+    idle.remove(51);
+    CHECK(idle.takeReports() == (Reports{{40, false}}));
+}
+
+// PipeWire 0.3.48 runs android-mic with nothing linked, again and again: its state is no report.
+void testRunningIsNotLinked() {
+    pcaudio::IdleTunnels idle;
+    idle.addSource(40);
+    idle.takeReports();
+    CHECK(idle.onState(40, true));
+    CHECK(idle.takeReports() == Reports{});
+}
+
+// A sink is a tunnel to stop too, but Android records for sources only.
+void testSinksAreNotReported() {
+    pcaudio::IdleTunnels idle;
+    idle.addNode(41);
+    idle.addLink(50, 60, 41);
+    CHECK(idle.takeReports() == Reports{});
+    CHECK(!idle.onState(41, true));
+}
+
+void testAGoneSourceIsNotReported() {
+    pcaudio::IdleTunnels idle;
+    idle.addSource(40);
+    idle.addLink(50, 40, 60);
+    idle.takeReports();
+    idle.remove(40);
+    idle.remove(50);
+    CHECK(idle.takeReports() == Reports{});
+}
+
+// Android forgot what it was told (a new bridge connection): every source is told again.
+void testReportAgainTellsEverySource() {
+    pcaudio::IdleTunnels idle;
+    idle.addSource(40);
+    idle.addSource(42);
+    idle.addLink(50, 42, 60);
+    idle.takeReports();
+    idle.reportAgain();
+    CHECK(idle.takeReports() == (Reports{{40, false}, {42, true}}));
+}
+
 }  // namespace
 
 int main() {
@@ -103,5 +165,11 @@ int main() {
     RUN(testARemovedNodeIsForgotten);
     RUN(testLinksBetweenTwoTunnelsCountForBoth);
     RUN(testClearForgetsEverything);
+    RUN(testASourceIsReportedFirstUnlinked);
+    RUN(testLinkingAndUnlinkingASourceIsReported);
+    RUN(testRunningIsNotLinked);
+    RUN(testSinksAreNotReported);
+    RUN(testAGoneSourceIsNotReported);
+    RUN(testReportAgainTellsEverySource);
     return CHECK_DONE();
 }

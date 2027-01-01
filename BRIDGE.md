@@ -410,6 +410,12 @@ ends it removes them all, and pc-audio unloads their modules.
   `app_id` (a Flatpak), else `icon`, else `binary` points to (`AudioApps`), whose icon PcSound shows.
 - `{"type":"audio.app_close","app":"firefox"}`: the app's sink is gone (no stream for 30 s, per-app players turned
   off, or "Android" is no longer the default sink); Android stops its player and removes its FIFO.
+- `{"type":"audio.source","node":"android-mic","linked":true}`: whether a stream is linked to one of the sources
+  Android feeds (`android-mic`, the container's own `<container>.in`, or `android-in-<id>`), after hello for each
+  one, whenever its first stream is linked or its last one goes, and `false` for all when PipeWire goes away. Android
+  records into the source's FIFO only while it is `true` and the source reads (`MicIn`). A node's state is not used:
+  PipeWire before 0.3.51 runs a source with nothing linked. Without these (an older pc-audio) Android guesses from
+  the FIFO's reads alone.
 
 ## Adding a service
 

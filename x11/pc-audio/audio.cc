@@ -23,6 +23,7 @@ constexpr char kService[] = "audio";
 constexpr char kAndroidSink[] = "android";  // the container's default sink (pc-containerd's pipewire.conf.d, tunnels.h)
 constexpr char kAndroidMic[] = "android-mic";  // and its default source
 constexpr char kAppNodePrefix[] = "android-app-";
+constexpr char kSourceNodePrefix[] = "android-in-";  // Android's inputs (audio.device_added, kind source)
 constexpr char kAudioDir[] = "/run/pc-wayland/audio/";
 constexpr char kTargetKey[] = "target.object";
 constexpr char kDefaultSinkKey[] = "default.audio.sink";
@@ -50,6 +51,9 @@ std::string textOf(const char* value) { return value ? value : ""; }
 bool startsWith(const std::string& text, const char* prefix) { return text.rfind(prefix, 0) == 0; }
 
 bool isOurs(const std::string& target) { return startsWith(target, kAppNodePrefix); }
+
+// A source Android feeds through a microphone pipe: it records for it only while a stream is linked (audio.source).
+bool isSourceName(const std::string& name) { return name == kAndroidMic || startsWith(name, kSourceNodePrefix); }
 
 // The default sink's metadata value is JSON, {"name":"android"}.
 std::string nameOfDefault(const char* value) {
@@ -255,6 +259,7 @@ void Audio::disconnectPipeWire() {
     }
     streams_.clear();
     for (auto& [id, tunnel] : tunnels_) {
+        if (isSourceName(tunnel->name)) sendSource(tunnel->name, false);  // nothing is linked without PipeWire
         spa_hook_remove(&tunnel->listener);
         pw_proxy_destroy(reinterpret_cast<pw_proxy*>(tunnel->proxy));
     }
@@ -367,12 +372,14 @@ void Audio::onGlobal(uint32_t id, const char* type, const spa_dict* props) {
         uint32_t output = uint32_t(std::strtoul(textOf(lookup(props, PW_KEY_LINK_OUTPUT_NODE)).c_str(), nullptr, 10));
         uint32_t input = uint32_t(std::strtoul(textOf(lookup(props, PW_KEY_LINK_INPUT_NODE)).c_str(), nullptr, 10));
         idle_.addLink(id, output, input);
+        reportSources();
         return;
     }
     if (kind != PW_TYPE_INTERFACE_Node) return;
     std::string mediaClass = textOf(lookup(props, PW_KEY_MEDIA_CLASS));
     std::string nodeName = textOf(lookup(props, PW_KEY_NODE_NAME));
     if (isTunnelName(nodeName)) addTunnel(id, nodeName);
+    reportSources();
     if (mediaClass == "Audio/Sink" && isOurs(nodeName)) {
         appSinks_[id] = nodeName;
         for (auto& [key, app] : apps_) {
@@ -394,6 +401,7 @@ void Audio::onGlobal(uint32_t id, const char* type, const spa_dict* props) {
 
 void Audio::onGlobalRemove(uint32_t id) {
     for (uint32_t node : idle_.remove(id)) stopTunnel(node);
+    reportSources();
     auto tunnel = tunnels_.find(id);
     if (tunnel != tunnels_.end()) {
         spa_hook_remove(&tunnel->second->listener);
@@ -470,7 +478,8 @@ void Audio::addTunnel(uint32_t id, const std::string& name) {
     tunnel->proxy = static_cast<pw_node*>(pw_registry_bind(registry_, id, PW_TYPE_INTERFACE_Node, PW_VERSION_NODE, 0));
     if (!tunnel->proxy) return;
     pw_node_add_listener(tunnel->proxy, &tunnel->listener, &kTunnelEvents, tunnel.get());
-    idle_.addNode(id);
+    if (isSourceName(name)) idle_.addSource(id);
+    if (!isSourceName(name)) idle_.addNode(id);
     tunnels_[id] = std::move(tunnel);
 }
 
@@ -486,6 +495,21 @@ void Audio::stopTunnel(uint32_t id) {
     spa_command suspend = SPA_NODE_COMMAND_INIT(SPA_NODE_COMMAND_Suspend);
     pw_node_send_command(tunnel->second->proxy, &pause);
     pw_node_send_command(tunnel->second->proxy, &suspend);
+}
+
+// Android records into a source's pipe only while a stream is linked to it: each change is told (audio.source), and
+// everything again to a new connection (onHelloAnswer). Untold while Android is not there.
+void Audio::reportSources() {
+    if (!isAndroidReady()) return;
+    for (const auto& report : idle_.takeReports()) {
+        auto tunnel = tunnels_.find(report.node);
+        if (tunnel != tunnels_.end()) sendSource(tunnel->second->name, report.isLinked);
+    }
+}
+
+void Audio::sendSource(const std::string& node, bool isLinked) {
+    if (!isAndroidReady()) return;
+    bridge_.send(JsonObject().text("type", "audio.source").text("node", node).flag("linked", isLinked).line());
 }
 
 // ---- splitting the Linux apps ------------------------------------------------------------------
@@ -582,6 +606,8 @@ void Audio::onHelloAnswer(const Fields& fields) {
     if (hadAndroid_) onBridgeLost();
     readyConnection_ = bridge_.connection();
     hadAndroid_ = true;
+    idle_.reportAgain();
+    reportSources();
 }
 
 void Audio::onSettings(const Fields& fields) {

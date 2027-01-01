@@ -5,7 +5,8 @@
 // (metadata target.object) to a pipe sink of its own, which Android plays on a player named after the app. When the
 // container's PipeWire has no pipe tunnel module (before 0.3.52), the default "android" sink and "android-mic"
 // source of pc-containerd's pipewire.conf.d are loaded here too (tunnels.h). A pipe tunnel that runs with nothing
-// linked (PipeWire before 0.3.51 does that) is stopped (idle.h).
+// linked (PipeWire before 0.3.51 does that) is stopped (idle.h), and Android is told whether a stream is linked to
+// each of its sources, so it records only then (audio.source).
 #pragma once
 
 #include <pipewire/extensions/metadata.h>
@@ -117,6 +118,8 @@ private:
     bool isTunnelName(const std::string& name) const;
     void addTunnel(uint32_t id, const std::string& name);
     void stopTunnel(uint32_t id);
+    void reportSources();
+    void sendSource(const std::string& node, bool isLinked);
 
     bool isSplitting() const;
     void evaluate(Stream& stream);
