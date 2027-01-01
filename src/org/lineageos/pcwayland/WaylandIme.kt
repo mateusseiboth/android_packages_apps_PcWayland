@@ -3,6 +3,7 @@ package org.lineageos.pcwayland
 import android.graphics.Matrix
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.View
@@ -138,11 +139,13 @@ class WaylandIme(private val view: View, private val window: Int) {
             return true
         }
 
-        // Without the client's text the bytes are unknown: the keys do it.
+        // Without the client's text the bytes are unknown, and a plain deletion is the client's own Backspace
+        // (InputField.deleteSurrounding): the keys do it.
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
             field.deleteSurrounding(beforeLength, afterLength)?.let { send(it); return true }
             repeat(beforeLength) { sendKey(KeyEvent.KEYCODE_DEL) }
             repeat(afterLength) { sendKey(KeyEvent.KEYCODE_FORWARD_DEL) }
+            field.text?.let { updateSelection() }
             return true
         }
 
@@ -190,9 +193,11 @@ class WaylandIme(private val view: View, private val window: Int) {
         // The client's text is not ours to move the cursor in.
         override fun setSelection(start: Int, end: Int) = false
 
+        // Stamped now, as a real key: the client gets the event's time.
         private fun sendKey(code: Int) {
-            sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
-            sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            val now = SystemClock.uptimeMillis()
+            sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
+            sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0))
         }
     }
 

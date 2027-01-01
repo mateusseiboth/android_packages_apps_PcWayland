@@ -172,15 +172,20 @@ class InputField {
 
     fun finishComposing(): ImeEdit? = composing.takeIf { it.isNotEmpty() }?.let(::commit)
 
-    /** Null when the text is not known: the caller deletes with keys. */
+    /**
+     * Null when the caller deletes with keys: the text is not known, or nothing is composed or selected. A plain
+     * deletion is the client's own Backspace and Delete, which every client takes; Firefox leaves
+     * delete_surrounding_text undone (#794). The mirror follows either way.
+     */
     fun deleteSurrounding(before: Int, after: Int): ImeEdit? {
         val known = text ?: return null
+        val isPlain = composing.isEmpty() && cursor == anchor
         val start = startOfCodePoint(known, (selectionStart() - before).coerceAtLeast(0))
         val end = endOfCodePoint(known, (selectionEnd() + after).coerceAtMost(known.length))
         val edit = ImeEdit(deleteBefore = bytes(known.substring(start, selectionStart())), deleteAfter = bytes(known.substring(selectionEnd(), end)))
         text = known.substring(0, start) + known.substring(selectionStart(), selectionEnd()) + known.substring(end)
         moveSelection(start, start + selectionEnd() - selectionStart())
-        return withPreedit(edit)
+        return withPreedit(edit).takeUnless { isPlain }
     }
 
     /** The text in [start, end) (around the cursor, nothing composed) becomes the preedit; null when not possible. */
