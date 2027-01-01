@@ -321,10 +321,16 @@ numbers, PIN, password, terminal without suggestions; Enter stays a key unless t
 action) and Android is asked for the on-screen keyboard (`showSoftInput`: Android shows it or not as for any
 app, so not with a hardware keyboard unless Settings says so). The `InputConnection` sends each step of the
 input method as one batch closed by `done` with the commit count: `setComposingText` is the preedit,
-`commitText` and `finishComposingText` the commit string, `deleteSurroundingText` the bytes to delete
-(Android counts UTF-16 characters, `InputField` turns them into UTF-8 bytes with the client's surrounding
-text; without it, Backspace and Delete keys), `setComposingRegion` deletes a word around the cursor and
-composes it again, `performEditorAction` is the submit action or Enter, `sendKeyEvent` the usual key path.
+`commitText` and `finishComposingText` the commit string, `deleteSurroundingText` the client's own Backspace and
+Delete keys, one per character (Firefox leaves `delete_surrounding_text` undone and selects the text instead; only
+a deletion around a selection goes out as UTF-8 bytes), `performEditorAction` is the submit action or Enter,
+`sendKeyEvent` the usual key path. `setComposingRegion` is refused: composing again a word already in the field
+would take it out first. The compositor sends the keys of an edit first, any preedit leaving before them, and the
+rest (a replacement's commit, the preedit again) once the client answers an `xdg_wm_base.ping` sent after them,
+or after 200 ms: GTK applies a `done` at once but queues keys, so a commit sent with them would land first. On a
+hardware keyboard, Backspace and Delete with nothing composed go to the client before Android's input method sees
+them (`PreImeKeys`), and every key release reaches the client whatever the input method does with it: a release
+it kept left the key held, and the client repeated it.
 The client's surrounding text answers `getTextBeforeCursor`, `getTextAfterCursor`, `getSelectedText` and
 `getExtractedText` (with the preedit inside, as in an `EditText`); its cursor rectangle (surface coordinates
 to window pixels) goes to `updateCursorAnchorInfo`, which places the candidates of CJK input methods and a

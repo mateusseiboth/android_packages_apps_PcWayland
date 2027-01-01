@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PointerIcon
 import android.view.SurfaceHolder
@@ -16,6 +17,7 @@ import kotlin.math.roundToInt
 import org.lineageos.pcwayland.core.Bounds
 import org.lineageos.pcwayland.core.ClientDensity
 import org.lineageos.pcwayland.core.PointerMapping
+import org.lineageos.pcwayland.core.PreImeKeys
 import org.lineageos.pcwayland.core.StylusMapping
 import org.lineageos.pcwayland.core.TextFieldReport
 
@@ -40,6 +42,7 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     private var penTool = StylusMapping.TOOL_PEN
     private val gestures = TouchpadGestures(window)
     private val ime = WaylandIme(this, window)
+    private val preImeKeys = PreImeKeys()
     // The client locked the pointer. Set before capture is asked for: Android resets the mouse when capture
     // starts, and the hover exit of that reset may come before hasPointerCapture() turns true.
     private var isCaptureWanted = false
@@ -200,6 +203,31 @@ class WaylandView(context: Context, private val window: Int) : SurfaceView(conte
     override fun onCheckIsTextEditor() = ime.isEnabled
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? = ime.createConnection(outAttrs)
+
+    /**
+     * Before Android's input method: Backspace and Delete with nothing composed go straight to the client
+     * (PreImeKeys), and every release reaches the client as well, whatever the input method does with it. A press
+     * the input method let through and a release it kept left the key held in the client, which repeated it and
+     * deleted text on its own (#794). The seat drops the release of a key the client never got pressed.
+     */
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        val activity = context as? WindowActivity ?: return false
+        val handler = mapOf(KeyEvent.ACTION_DOWN to ::onDownBeforeIme, KeyEvent.ACTION_UP to ::onUpBeforeIme)[event.action]
+        return handler?.invoke(activity, event) ?: false
+    }
+
+    private fun onDownBeforeIme(activity: WindowActivity, event: KeyEvent): Boolean {
+        if (!preImeKeys.onDown(event.keyCode, event.repeatCount, ime.isComposing)) return false
+        val isSent = activity.sendKeyBeforeIme(event)
+        if (isSent && event.repeatCount == 0) ime.onDeleteKey(isForward = event.keyCode == KeyEvent.KEYCODE_FORWARD_DEL)
+        return isSent
+    }
+
+    private fun onUpBeforeIme(activity: WindowActivity, event: KeyEvent): Boolean {
+        val isTaken = preImeKeys.onUp(event.keyCode)
+        activity.sendKeyBeforeIme(event)
+        return isTaken
+    }
 
     /**
      * The client's own title bar asked to move or resize the window (xdg_toplevel.move or resize): the

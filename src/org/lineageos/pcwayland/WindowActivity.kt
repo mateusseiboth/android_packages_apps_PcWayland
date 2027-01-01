@@ -125,6 +125,15 @@ open class WindowActivity : Activity() {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = sendKey(event, false) || super.onKeyUp(keyCode, event)
 
+    /**
+     * A key WaylandView sends before Android's input method sees it (PreImeKeys); false when the client does not get
+     * it. A key left to Android keeps its release for onKeyUp, which hands it back to the system.
+     */
+    fun sendKeyBeforeIme(event: KeyEvent): Boolean {
+        if (event.keyCode in keysLeftToAndroid) return false
+        return sendKey(event, event.action == KeyEvent.ACTION_DOWN)
+    }
+
     fun updateTaskDescription() {
         val record = hub.recordOf(window) ?: return
         val label = record.title.ifEmpty { record.appId }
