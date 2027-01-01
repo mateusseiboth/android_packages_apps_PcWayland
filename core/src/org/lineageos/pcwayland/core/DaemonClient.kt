@@ -22,8 +22,8 @@ interface DaemonTransport<F> {
 sealed interface DaemonResult<out T> {
     data class Ok<T>(val value: T) : DaemonResult<T>
 
-    /** [code] is the protocol's error code, or [DaemonClient.UNREACHABLE]. */
-    data class Failed(val code: String) : DaemonResult<Nothing>
+    /** [code] is the protocol's error code, or [DaemonClient.UNREACHABLE]; [message] its English detail for logs. */
+    data class Failed(val code: String, val message: String = "") : DaemonResult<Nothing>
 }
 
 /**
@@ -254,7 +254,9 @@ class DaemonClient<F>(private val transport: DaemonTransport<F>) {
             val line = transport.readLine() ?: return DaemonResult.Failed(UNREACHABLE)
             val reply = Json.parseOrNull(line) as? Map<*, *> ?: return DaemonResult.Failed(BAD_REPLY)
             if (reply.containsKey("event")) continue
-            if (reply["ok"] != true) return DaemonResult.Failed(reply["error"] as? String ?: BAD_REPLY)
+            if (reply["ok"] != true) {
+                return DaemonResult.Failed(reply["error"] as? String ?: BAD_REPLY, reply["message"] as? String ?: "")
+            }
             return DaemonResult.Ok(build(reply))
         }
     }

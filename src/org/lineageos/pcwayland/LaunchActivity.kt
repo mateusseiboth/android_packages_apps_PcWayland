@@ -139,6 +139,7 @@ class LaunchActivity : Activity() {
 
         private fun fail(context: Context, shortcut: AppShortcut, result: DaemonResult<*>?) {
             val app = context.applicationContext as WaylandApp
+            (result as? DaemonResult.Failed)?.let { Log.w(TAG, "launch ${shortcut.id} failed: ${it.code} ${it.message}") }
             LaunchNotice.cancel(context, shortcut.id)
             val message = when {
                 result == null && !app.ensureCompositor() -> context.getString(R.string.windows_unavailable)

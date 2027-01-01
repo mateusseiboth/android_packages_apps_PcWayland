@@ -96,9 +96,18 @@ class DaemonClientTest {
     }
 
     @Test
-    fun errorsKeepTheirCode() {
+    fun errorsKeepTheirCodeAndMessage() {
         val transport = ScriptedTransport("""{"id":1,"ok":false,"error":"exec_failed","message":"No such file"}""")
-        assertEquals(DaemonResult.Failed("exec_failed"), DaemonClient(transport).exec("debian", listOf("nope"), emptyMap()))
+        assertEquals(
+            DaemonResult.Failed("exec_failed", "No such file"),
+            DaemonClient(transport).exec("debian", listOf("nope"), emptyMap()),
+        )
+    }
+
+    @Test
+    fun anErrorWithoutMessageHasAnEmptyOne() {
+        val transport = ScriptedTransport("""{"id":1,"ok":false,"error":"not_found"}""")
+        assertEquals(DaemonResult.Failed("not_found", ""), DaemonClient(transport).containers())
     }
 
     @Test
