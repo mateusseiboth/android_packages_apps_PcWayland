@@ -1,5 +1,8 @@
 # The Camera portal has no backend interface: xdg-desktop-portal asks its question through Access (pc-portal sends it
 # to Android's camera answer for the container) and finds pc-camera's PipeWire nodes by media.role=Camera.
+# UseIn: xdg-desktop-portal before 1.17 (Ubuntu 22.04, Debian 12) has no portals.conf and refuses a backend without
+# it, which left those distros with no portal backend at all (#794); newer ones take capivaos-portals.conf instead.
 [portal]
 DBusName=org.freedesktop.impl.portal.desktop.capivaos
 Interfaces=org.freedesktop.impl.portal.Access;org.freedesktop.impl.portal.Account;org.freedesktop.impl.portal.AppChooser;org.freedesktop.impl.portal.Background;org.freedesktop.impl.portal.Email;org.freedesktop.impl.portal.FileChooser;org.freedesktop.impl.portal.GlobalShortcuts;org.freedesktop.impl.portal.Inhibit;org.freedesktop.impl.portal.Notification;org.freedesktop.impl.portal.Print;org.freedesktop.impl.portal.RemoteDesktop;org.freedesktop.impl.portal.ScreenCast;org.freedesktop.impl.portal.Screenshot;org.freedesktop.impl.portal.Settings;org.freedesktop.impl.portal.Wallpaper;
+UseIn=CapivaOS

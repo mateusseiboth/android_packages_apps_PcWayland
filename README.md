@@ -900,7 +900,9 @@ missing file, 3 when the FIFO is missing, 4 when refused or nobody reads it for 
   document portal and permission store. pc-containerd
   sets `XDG_CURRENT_DESKTOP=CapivaOS` and `XDG_DESKTOP_PORTAL_DIR=/run/pc-x11/share/xdg-desktop-portal/portals`, so
   it reads only the bundle's backends and `capivaos-portals.conf` there (`x11/portal`): pc-portal for everything
-  it serves, and the distro's gnome-keyring, when installed, for Secret.
+  it serves, and the distro's gnome-keyring, when installed, for Secret. Frontends before 1.17 (Ubuntu 22.04,
+  Debian 12) have no `portals.conf` and load only backends with `UseIn`, so each `.portal` file there also says
+  `UseIn=CapivaOS`; without it they had no backend, not even Settings (#794).
 - **pc-portal** (`x11/pc-portal`, in the X11 bundle; pc-containerd starts it with the session, piece `portal`,
   and D-Bus can start it too through the bundle's service file) owns `org.freedesktop.impl.portal.desktop.capivaos`
   and talks to Android over the bridge (`BRIDGE.md`, service `portal`), each request answered by its id. It writes
