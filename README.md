@@ -745,7 +745,13 @@ the folder and the pipes are next to the label, in PcTerminal's `containerd/sepo
   `pipewire.conf.d/pc-android.conf` (they are `nofail`). pc-audio lists PipeWire's modules when it connects; with
   no pipe tunnel among them it reads the pipe tunnels' `args` from that same file (`x11/pc-audio/tunnels.cc`) and
   loads them in its own process with the bundle's module, as it does for the other devices. The names, formats and
-  priorities stay the file's, so `android` and `android-mic` are still the defaults.
+  priorities stay the file's, so `android` and `android-mic` are still the defaults. Such a PipeWire (before 0.3.51)
+  also runs every node that wants a driver with nothing linked to it: the pipe sinks would write silence and the
+  pipe sources read their FIFOs all the time, and since they never go idle WirePlumber never suspends them (Android
+  kept its player and microphone open, and the PC never slept). pc-audio follows the links and the state of every
+  pipe tunnel (`x11/pc-audio/idle.cc`): one that runs with nothing linked, or whose last link went, gets Pause and
+  Suspend, and PipeWire starts it again when a stream is linked to it. A newer PipeWire never runs an unlinked node,
+  and pc-audio leaves its nodes alone.
 - **Linux apps in Android's app volume** (`Settings.Secure pc_linux_audio_per_app`, on by default; PcSound's sound
   panel turns it on with "Separate volume for each Linux app", or `settings put secure pc_linux_audio_per_app 1`). pc-audio reads each playback stream's `application.name` and
   `application.process.binary`, and a Flatpak's app id (`pipewire.access.portal.app_id`: inside the sandbox the
@@ -1160,7 +1166,7 @@ The XML files are in `protocol/` (wayland-protocols 1.50, wlroots 0.18.2 for the
 ```sh
 make -C native test         # 135 C++ tests: core units, and the server driven by a real Wayland client
 make -C native memcheck     # the same under valgrind (leaks and invalid accesses fail)
-make -C x11/pc-audio test   # pc-audio: the pipe tunnels read from pc-containerd's pipewire.conf.d
+make -C x11/pc-audio test   # pc-audio: the pipe tunnels read from pc-containerd's pipewire.conf.d, idle tunnels
 core/run_tests.sh           # 91 JUnit tests of core/ (external/kotlinc, JUnit from prebuilts)
 python3 -m unittest discover -s tests   # UI strings: both languages, placeholders, no em dash
 tools/typecheck_native.sh   # native/ for Android (NDK clang + the tree's newer headers), syntax only

@@ -1,6 +1,7 @@
 #include "audio.h"
 
 #include <poll.h>
+#include <spa/node/command.h>
 
 #include <cerrno>
 #include <cstdio>
@@ -20,6 +21,7 @@ using pcnotify::quoted;
 
 constexpr char kService[] = "audio";
 constexpr char kAndroidSink[] = "android";  // the container's default sink (pc-containerd's pipewire.conf.d, tunnels.h)
+constexpr char kAndroidMic[] = "android-mic";  // and its default source
 constexpr char kAppNodePrefix[] = "android-app-";
 constexpr char kAudioDir[] = "/run/pc-wayland/audio/";
 constexpr char kTargetKey[] = "target.object";
@@ -146,9 +148,20 @@ pw_impl_module_events makeModuleEvents() {
     return events;
 }
 
+pw_node_events makeTunnelEvents() {
+    pw_node_events events{};
+    events.version = PW_VERSION_NODE_EVENTS;
+    events.info = [](void* data, const pw_node_info* info) {
+        auto* tunnel = static_cast<Tunnel*>(data);
+        tunnel->owner->onTunnelInfo(*tunnel, info);
+    };
+    return events;
+}
+
 const pw_core_events kCoreEvents = makeCoreEvents();
 const pw_registry_events kRegistryEvents = makeRegistryEvents();
 const pw_node_events kNodeEvents = makeNodeEvents();
+const pw_node_events kTunnelEvents = makeTunnelEvents();
 const pw_metadata_events kMetadataEvents = makeMetadataEvents();
 const pw_impl_module_events kModuleEvents = makeModuleEvents();
 
@@ -241,6 +254,12 @@ void Audio::disconnectPipeWire() {
         pw_proxy_destroy(reinterpret_cast<pw_proxy*>(stream->proxy));
     }
     streams_.clear();
+    for (auto& [id, tunnel] : tunnels_) {
+        spa_hook_remove(&tunnel->listener);
+        pw_proxy_destroy(reinterpret_cast<pw_proxy*>(tunnel->proxy));
+    }
+    tunnels_.clear();
+    idle_.clear();
     if (metadata_) {
         spa_hook_remove(&metadataListener_);
         pw_proxy_destroy(reinterpret_cast<pw_proxy*>(metadata_));
@@ -344,9 +363,16 @@ void Audio::onGlobal(uint32_t id, const char* type, const spa_dict* props) {
         if (metadata_) pw_metadata_add_listener(metadata_, &metadataListener_, &kMetadataEvents, this);
         return;
     }
+    if (kind == PW_TYPE_INTERFACE_Link) {
+        uint32_t output = uint32_t(std::strtoul(textOf(lookup(props, PW_KEY_LINK_OUTPUT_NODE)).c_str(), nullptr, 10));
+        uint32_t input = uint32_t(std::strtoul(textOf(lookup(props, PW_KEY_LINK_INPUT_NODE)).c_str(), nullptr, 10));
+        idle_.addLink(id, output, input);
+        return;
+    }
     if (kind != PW_TYPE_INTERFACE_Node) return;
     std::string mediaClass = textOf(lookup(props, PW_KEY_MEDIA_CLASS));
     std::string nodeName = textOf(lookup(props, PW_KEY_NODE_NAME));
+    if (isTunnelName(nodeName)) addTunnel(id, nodeName);
     if (mediaClass == "Audio/Sink" && isOurs(nodeName)) {
         appSinks_[id] = nodeName;
         for (auto& [key, app] : apps_) {
@@ -367,6 +393,13 @@ void Audio::onGlobal(uint32_t id, const char* type, const spa_dict* props) {
 }
 
 void Audio::onGlobalRemove(uint32_t id) {
+    for (uint32_t node : idle_.remove(id)) stopTunnel(node);
+    auto tunnel = tunnels_.find(id);
+    if (tunnel != tunnels_.end()) {
+        spa_hook_remove(&tunnel->second->listener);
+        pw_proxy_destroy(reinterpret_cast<pw_proxy*>(tunnel->second->proxy));
+        tunnels_.erase(tunnel);
+    }
     targets_.erase(id);
     auto sink = appSinks_.find(id);
     if (sink != appSinks_.end()) {
@@ -402,6 +435,11 @@ void Audio::onStreamInfo(Stream& stream, const pw_node_info* info) {
     evaluate(stream);
 }
 
+void Audio::onTunnelInfo(Tunnel& tunnel, const pw_node_info* info) {
+    if (!info || !(info->change_mask & PW_NODE_CHANGE_MASK_STATE)) return;
+    if (idle_.onState(tunnel.id, info->state == PW_NODE_STATE_RUNNING)) stopTunnel(tunnel.id);
+}
+
 void Audio::onMetadataProperty(uint32_t subject, const char* key, const char* value) {
     std::string name = textOf(key);
     if (subject == 0 && (name == kDefaultSinkKey || !key)) {
@@ -415,6 +453,39 @@ void Audio::onMetadataProperty(uint32_t subject, const char* key, const char* va
     if (!value) targets_.erase(subject);
     auto found = streams_.find(subject);
     if (found != streams_.end()) evaluate(*found->second);
+}
+
+// ---- pipe tunnels that run with nothing linked (idle.h) ---------------------------------------
+
+// Android's default sink and microphone (whoever loaded them), its devices' and its apps' players.
+bool Audio::isTunnelName(const std::string& name) const {
+    return name == kAndroidSink || name == kAndroidMic || devices_.count(name) || isOurs(name);
+}
+
+void Audio::addTunnel(uint32_t id, const std::string& name) {
+    auto tunnel = std::make_unique<Tunnel>();
+    tunnel->owner = this;
+    tunnel->id = id;
+    tunnel->name = name;
+    tunnel->proxy = static_cast<pw_node*>(pw_registry_bind(registry_, id, PW_TYPE_INTERFACE_Node, PW_VERSION_NODE, 0));
+    if (!tunnel->proxy) return;
+    pw_node_add_listener(tunnel->proxy, &tunnel->listener, &kTunnelEvents, tunnel.get());
+    idle_.addNode(id);
+    tunnels_[id] = std::move(tunnel);
+}
+
+// The node stops (no more writes to or reads from its FIFO) until a stream is linked to it again, which PipeWire
+// starts it for. Pause goes to the stream itself, for the one PipeWire already reports suspended (idle.h); Suspend
+// makes PipeWire forget its format, so the next link starts it from scratch. Only where PipeWire has no pipe tunnel
+// module (before 0.3.52): a newer one never runs a node with nothing linked.
+void Audio::stopTunnel(uint32_t id) {
+    auto tunnel = tunnels_.find(id);
+    if (hasServerTunnel_ || tunnel == tunnels_.end()) return;
+    std::fprintf(stderr, "pc-audio: %s has nothing linked, stopping it\n", tunnel->second->name.c_str());
+    spa_command pause = SPA_NODE_COMMAND_INIT(SPA_NODE_COMMAND_Pause);
+    spa_command suspend = SPA_NODE_COMMAND_INIT(SPA_NODE_COMMAND_Suspend);
+    pw_node_send_command(tunnel->second->proxy, &pause);
+    pw_node_send_command(tunnel->second->proxy, &suspend);
 }
 
 // ---- splitting the Linux apps ------------------------------------------------------------------

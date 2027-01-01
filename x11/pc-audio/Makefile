@@ -22,6 +22,10 @@ $(OUT)/test_tunnels: tests/test_tunnels.cc tunnels.cc tunnels.h ../../native/tes
 	@mkdir -p $(OUT)
 	$(CXX) $(CXXFLAGS) -I../../native/tests -o $@ tests/test_tunnels.cc tunnels.cc $(LIBS)
 
+$(OUT)/test_idle: tests/test_idle.cc idle.cc idle.h ../../native/tests/check.hh
+	@mkdir -p $(OUT)
+	$(CXX) $(CXXFLAGS) -I../../native/tests -o $@ tests/test_idle.cc idle.cc
+
 test: $(TESTS)
 	@for t in $(TESTS); do $$t || exit 1; done
 

@@ -4,7 +4,8 @@
 // its own. With per-app players on, each Linux app's stream that follows the default "Android" sink is moved
 // (metadata target.object) to a pipe sink of its own, which Android plays on a player named after the app. When the
 // container's PipeWire has no pipe tunnel module (before 0.3.52), the default "android" sink and "android-mic"
-// source of pc-containerd's pipewire.conf.d are loaded here too (tunnels.h).
+// source of pc-containerd's pipewire.conf.d are loaded here too (tunnels.h). A pipe tunnel that runs with nothing
+// linked (PipeWire before 0.3.51 does that) is stopped (idle.h).
 #pragma once
 
 #include <pipewire/extensions/metadata.h>
@@ -19,6 +20,7 @@
 #include <string>
 
 #include "bridge.h"
+#include "idle.h"
 #include "json.h"
 
 namespace pcaudio {
@@ -45,6 +47,16 @@ struct Stream {
     std::string binary;
     std::string appId;  // the Flatpak's app id (pipewire.access.portal.app_id), empty outside Flatpak
     std::string icon;   // application.icon_name (PulseAudio) or application.icon-name (PipeWire)
+};
+
+// A pipe tunnel's node (Android's sink, microphone, a device or an app's player), bound to follow its state and to
+// stop it.
+struct Tunnel {
+    Audio* owner = nullptr;
+    uint32_t id = 0;
+    std::string name;
+    pw_node* proxy = nullptr;
+    spa_hook listener{};
 };
 
 // A Linux app with an Android player of its own.
@@ -75,6 +87,7 @@ public:
     void onGlobal(uint32_t id, const char* type, const spa_dict* props);
     void onGlobalRemove(uint32_t id);
     void onStreamInfo(Stream& stream, const pw_node_info* info);
+    void onTunnelInfo(Tunnel& tunnel, const pw_node_info* info);
     void onMetadataProperty(uint32_t subject, const char* key, const char* value);
     void onCoreError(uint32_t id, int res, const char* message);
     void onCoreDone(uint32_t id, int seq);
@@ -100,6 +113,10 @@ private:
     void onAppRefused(const pcnotify::Fields& fields);
     void onBridgeLost();
     bool isAndroidReady() const;
+
+    bool isTunnelName(const std::string& name) const;
+    void addTunnel(uint32_t id, const std::string& name);
+    void stopTunnel(uint32_t id);
 
     bool isSplitting() const;
     void evaluate(Stream& stream);
@@ -135,6 +152,8 @@ private:
     std::map<std::string, Module> devices_;  // by node name
     std::map<std::string, App> apps_;        // by app key
     std::map<uint32_t, std::unique_ptr<Stream>> streams_;
+    std::map<uint32_t, std::unique_ptr<Tunnel>> tunnels_;  // by global id
+    IdleTunnels idle_;
     std::map<uint32_t, std::string> targets_;  // target.object of each subject, as the metadata says
     std::map<uint32_t, std::string> appSinks_;  // global id of each app sink seen, to its node name
     std::string defaultSink_;
