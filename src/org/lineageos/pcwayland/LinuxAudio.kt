@@ -85,7 +85,10 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
     private val messages: Map<String, (BridgePeer, BridgeMessage) -> Unit> = mapOf(
         AudioBridge.APP_OPEN to ::openApp,
         AudioBridge.APP_CLOSE to ::closeAppOf,
+        AudioBridge.SOURCE to ::reportSource,
     )
+
+    private val captureReports get() = (context.applicationContext as WaylandApp).captureReports
 
     // What runs a device's pipe, by its kind.
     private val runners: Map<AudioBridge.Kind, (String, String, Endpoint) -> () -> Unit> = mapOf(
@@ -116,6 +119,7 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
     override fun onHello(peer: BridgePeer) {
         val container = peer.container
         clearContainer(container)
+        forgetReports(container)
         removeStaleFifos(container)
         peers[container] = peer
         watch()
@@ -136,6 +140,7 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
     override fun onDisconnected(peer: BridgePeer) {
         if (!peers.remove(peer.container, peer)) return
         clearContainer(peer.container)
+        forgetReports(peer.container)
     }
 
     /** The service stopped: nothing is watched until the next hello (the bridge disconnects every peer itself). */
@@ -268,6 +273,18 @@ class LinuxAudio(private val context: Context, private val dir: String) : Bridge
         val key = AppVolume.keyOf(peer.container, message.string("app") ?: return)
         apps[key]?.takeIf { peers[peer.container] === peer }?.let(::closeApp)
     }
+
+    // pc-audio's word on a source: its microphone pipe (MicIn) records only while a Linux app's stream is linked.
+    @Synchronized
+    private fun reportSource(peer: BridgePeer, message: BridgeMessage) {
+        if (peers[peer.container] !== peer) return
+        val report = AudioBridge.sourceReportOf(message) ?: return
+        val name = AudioBridge.sourceFifoName(peer.container, report.node) ?: return
+        captureReports.set("$dir/$name", report.isLinked)
+    }
+
+    // Without pc-audio the container's microphone pipes go back to guessing from their reads.
+    private fun forgetReports(container: String) = captureReports.forget("$dir/$container.")
 
     private fun closeApp(app: AppPlayer) {
         apps.remove(AppVolume.keyOf(app.container, app.stream.app))

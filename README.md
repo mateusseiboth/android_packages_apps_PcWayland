@@ -718,12 +718,18 @@ the folder and the pipes are next to the label, in PcTerminal's `containerd/sepo
   container's PipeWire mixes its own apps.
 - **Microphone.** The container's default source (`android-mic`) reads raw PCM, **S16LE, 48000 Hz, mono** from
   `.in`. PipeWire's pipe source reads only while its stream runs, that is while a Linux app captures from it.
-  `MicIn` keeps 5 ms of silence in the (non-blocking, one page) FIFO while idle and looks every 100 ms: once the
-  source took it twice in a row (a fresh probe each time, `ReaderProbe`, so a source that ran for a moment does not
-  count), it starts an `AudioRecord` (`MediaRecorder.AudioSource.MIC`, attributed to this app, which holds
-  `RECORD_AUDIO`; Android shows its microphone indicator) and writes 10 ms chunks; when the FIFO stays full for
-  300 ms the app stopped capturing, and the recording stops and what is left in the FIFO is dropped
-  (`core/AudioOut.kt`, `MicInFormat`). At most about 42 ms of sound wait in the pipe.
+  `MicIn` keeps 5 ms of silence in the (non-blocking, one page) FIFO while idle and looks every 100 ms. The
+  container's pc-audio says whether a Linux app's stream is linked to the source (`audio.source`, BRIDGE.md;
+  `CaptureReports`): with nothing linked the source never counts as reading, whatever it reads (an old PipeWire
+  starts it again and again, see "Old PipeWire"); with a stream linked, the first probe it takes does. Without
+  pc-audio's word (an older one) the source must take the probe twice in a row (a fresh probe each time,
+  `ReaderProbe`, so a source that ran for a moment does not count). Then it starts an `AudioRecord`
+  (`MediaRecorder.AudioSource.MIC`, attributed to this app, which holds `RECORD_AUDIO`; Android shows its
+  microphone indicator) and writes 10 ms chunks (`MicFeed`). The recording stops, and what is left in the FIFO is
+  dropped, as soon as the last stream is unlinked, or when the FIFO stays full for 300 ms (the app paused or stopped
+  capturing). `AudioRecord` is read without waiting: a microphone that gives nothing (a HAL whose reads fail, as a
+  VM's without an input) never holds the thread, and after 200 ms without sound the source gets silence instead
+  (`core/AudioDevices.kt`, `MicInFormat`). At most about 42 ms of sound wait in the pipe.
 - **Every Android device in Linux.** Besides its "Android" sink and "Android microphone" source, which keep
   following the system's output and microphone (no preferred device, so a Linux app that picks nothing follows
   PcSound and quick settings), each container sees every Android output and input as a sink or source of its own:

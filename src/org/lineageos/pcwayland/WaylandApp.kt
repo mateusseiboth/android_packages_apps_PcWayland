@@ -2,6 +2,7 @@ package org.lineageos.pcwayland
 
 import android.app.Application
 import android.content.Intent
+import org.lineageos.pcwayland.core.CaptureReports
 
 /** One process per Android user (HSUM: user 10 and up): one compositor, one socket, its windows. */
 class WaylandApp : Application() {
@@ -31,6 +32,9 @@ class WaylandApp : Application() {
 
     /** Android's outputs and inputs as the containers' own sinks and sources, and Linux apps' players (another service). */
     val audio by lazy { LinuxAudio(this, CompositorService.audioDir()) }
+
+    /** Whether a Linux app's stream is linked to each microphone pipe's source, as the containers' pc-audio says (LinuxAudio). */
+    val captureReports = CaptureReports()
 
     /** Each container's microphone choice, and the one question for "ask". */
     val micAccess by lazy { MicAccess(this) }

@@ -95,23 +95,84 @@ class MicPipe(val format: PcmFormat) {
 }
 
 /**
- * Whether PipeWire's source reads a microphone pipe of [pipe], from the probe of silence left in it
- * ([MicPipe.probeBytes]), looked at every [MicInFormat.IDLE_POLL_MS]: the probe must be taken [takesToRecord] times in a
- * row, a fresh one each time. A source that runs for a moment takes one (PipeWire 0.3.48 starts a pipe tunnel with
- * nothing linked until pc-audio stops it again); one a Linux app records from takes every one.
+ * What pc-audio last said about a microphone pipe's source (`audio.source`): whether a Linux app's stream is linked to
+ * it. UNKNOWN while no pc-audio said anything (an older one, or none connected): the pipe's reads are all there is.
+ */
+enum class CaptureReport { UNKNOWN, LINKED, UNLINKED }
+
+/** The [CaptureReport] of each microphone pipe, by its path; any thread. */
+class CaptureReports {
+    private val reports = java.util.concurrent.ConcurrentHashMap<String, CaptureReport>()
+
+    fun set(path: String, isLinked: Boolean) {
+        reports[path] = if (isLinked) CaptureReport.LINKED else CaptureReport.UNLINKED
+    }
+
+    fun stateOf(path: String): CaptureReport = reports[path] ?: CaptureReport.UNKNOWN
+
+    /** Every pipe whose path starts with [prefix] (a container's, `<dir>/<container>.`) is UNKNOWN again. */
+    fun forget(prefix: String) {
+        reports.keys.removeIf { it.startsWith(prefix) }
+    }
+}
+
+/**
+ * Whether a Linux app records from a microphone pipe of [pipe], from the probe of silence left in it
+ * ([MicPipe.probeBytes]), looked at every [MicInFormat.IDLE_POLL_MS], and pc-audio's [CaptureReport]. A source with
+ * nothing linked never records, whatever it reads; one with a stream linked records once it takes a probe. Without
+ * pc-audio's word the probe must be taken [takesToRecord] times in a row, a fresh one each time: a source that runs
+ * for a moment takes one (PipeWire 0.3.48 starts a pipe tunnel with nothing linked until pc-audio stops it again);
+ * one a Linux app records from takes every one.
  */
 class ReaderProbe(private val pipe: MicPipe, private val takesToRecord: Int = 2) {
     enum class Step { WAIT, PROBE_AGAIN, RECORD }
 
     private var taken = 0
 
-    /** What to do with [queuedBytes] in the pipe after a poll. */
-    fun onPoll(queuedBytes: Int): Step {
-        taken = if (pipe.isReading(queuedBytes)) taken + 1 else 0
-        if (taken == 0) return Step.WAIT
-        if (taken < takesToRecord) return Step.PROBE_AGAIN
+    private val takesByReport = mapOf(CaptureReport.UNKNOWN to takesToRecord, CaptureReport.LINKED to 1)
+
+    /** What to do with [queuedBytes] in the pipe after a poll, and what pc-audio said ([report]). */
+    fun onPoll(queuedBytes: Int, report: CaptureReport = CaptureReport.UNKNOWN): Step {
+        val takes = takesByReport[report]
+        taken = if (takes != null && pipe.isReading(queuedBytes)) taken + 1 else 0
+        if (taken == 0 || takes == null) return Step.WAIT
+        if (taken < takes) return Step.PROBE_AGAIN
         taken = 0
         return Step.RECORD
+    }
+}
+
+/**
+ * What to do with each chunk a microphone pipe's feeder read ([onChunk]), from the pipe's fill and pc-audio's
+ * [CaptureReport]. The recording ends at once when pc-audio says nothing is linked to the source, and when the pipe
+ * stays full for [MicInFormat.READER_GONE_MS] (nothing reads, or the linked stream paused). A microphone that gives
+ * nothing for [STARVED_MS] (a HAL whose reads fail) feeds silence: the Linux app still gets samples, and a source
+ * that stops reading still fills the pipe.
+ */
+class MicFeed(private val pipe: MicPipe, startMs: Long) {
+    enum class Step { WRITE, SILENCE, SKIP, STOP }
+
+    private var lastSoundMs = startMs
+    private var fullSinceMs = -1L
+
+    /** [count] bytes were read at [nowMs], with [queuedBytes] in the pipe. */
+    fun onChunk(nowMs: Long, count: Int, queuedBytes: Int, report: CaptureReport = CaptureReport.UNKNOWN): Step {
+        if (report == CaptureReport.UNLINKED) return Step.STOP
+        if (count > 0) lastSoundMs = nowMs
+        if (pipe.isFull(queuedBytes)) return onFull(nowMs)
+        fullSinceMs = -1L
+        if (count > 0) return Step.WRITE
+        return if (nowMs - lastSoundMs >= STARVED_MS) Step.SILENCE else Step.SKIP
+    }
+
+    private fun onFull(nowMs: Long): Step {
+        if (fullSinceMs < 0) fullSinceMs = nowMs
+        return if (nowMs - fullSinceMs >= MicInFormat.READER_GONE_MS) Step.STOP else Step.SKIP
+    }
+
+    companion object {
+        /** More than two HAL periods (a VM's is 85 ms): a microphone still warming up is not taken for a broken one. */
+        const val STARVED_MS = 200L
     }
 }
 
@@ -130,6 +191,7 @@ object AudioBridge {
     const val APP_READY = "audio.app_ready"
     const val APP_REFUSED = "audio.app_refused"
     const val APP_CLOSE = "audio.app_close"
+    const val SOURCE = "audio.source"
 
     /** The audio folder as the containers see it. */
     const val DIR_IN_CONTAINER = "/run/pc-wayland/audio"
@@ -139,6 +201,9 @@ object AudioBridge {
 
     private const val MAX_TEXT = 128
     private const val APP_NODE_PREFIX = "android-app-"
+
+    /** pc-containerd's default source, on the container's `<container>.in`. */
+    private const val MIC_NODE = "android-mic"
 
     enum class Kind(val word: String, val suffix: String, val nodePrefix: String) {
         SINK("sink", "out", "android-out-"),
@@ -156,6 +221,22 @@ object AudioBridge {
     fun appFifoName(container: String, number: Int) = "$container.app.$number"
 
     fun nodeName(kind: Kind, id: Int) = kind.nodePrefix + id
+
+    /** Whether a Linux app's stream is linked to one of the container's sources, as pc-audio says (`audio.source`). */
+    data class SourceReport(val node: String, val isLinked: Boolean)
+
+    /** The members of `audio.source`; null without a node. */
+    fun sourceReportOf(message: BridgeMessage): SourceReport? {
+        val node = message.string("node")?.takeIf { it.isNotEmpty() } ?: return null
+        return SourceReport(node, message.flag("linked"))
+    }
+
+    /** The pipe a source reads: android-mic the container's own `<container>.in`, android-in-N a device's. */
+    fun sourceFifoName(container: String, node: String): String? {
+        if (node == MIC_NODE) return container + MicInFormat.IN_SUFFIX
+        val id = node.removePrefix(Kind.SOURCE.nodePrefix).takeIf { node.startsWith(Kind.SOURCE.nodePrefix) && it.isNotEmpty() && it.all(Char::isDigit) }
+        return id?.toIntOrNull()?.let { fifoName(container, Kind.SOURCE, it) }
+    }
 
     fun inContainer(fifoName: String) = "$DIR_IN_CONTAINER/$fifoName"
 

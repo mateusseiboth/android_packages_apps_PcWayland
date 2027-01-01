@@ -13,6 +13,7 @@ import android.system.OsConstants
 import android.util.Log
 import org.lineageos.pcwayland.core.AudioFormats
 import org.lineageos.pcwayland.core.MicChoice
+import org.lineageos.pcwayland.core.MicFeed
 import org.lineageos.pcwayland.core.MicInFormat
 import org.lineageos.pcwayland.core.MicPipe
 import org.lineageos.pcwayland.core.PcmFormat
@@ -22,11 +23,14 @@ import java.io.FileDescriptor
 /**
  * One microphone pipe of [container]: records with AudioRecord into the FIFO at [path] (`<container>.in`, which
  * PipeWire's `android-mic` source reads, or `<container>.in.<id>` of one Android input, [device]) only while that
- * source reads, so Android shows its microphone indicator only while a Linux app captures. Idle, a few ms of
- * silence wait in the FIFO; when the source takes them twice in a row ([ReaderProbe]: a source that ran for a moment
- * takes them once), the container's microphone choice decides ([MicAccess]):
- * allow records, deny feeds silence, ask feeds silence while the person has not answered. When the FIFO stays
- * full ([MicInFormat.READER_GONE_MS]), it stops.
+ * source reads for a Linux app, so Android shows its microphone indicator only then. Idle, a few ms of silence wait in
+ * the FIFO ([ReaderProbe]). pc-audio says whether a stream is linked to the source (`audio.source`, kept in
+ * [WaylandApp.captureReports]): with nothing linked the source never counts as reading; with a stream linked the first
+ * probe it takes does. Without its word (an older pc-audio) the source must take the probe twice in a row (a source
+ * that ran for a moment takes it once). Then the container's microphone choice decides ([MicAccess]): allow records,
+ * deny feeds silence, ask feeds silence while the person has not answered. It stops when the last stream is unlinked,
+ * or when the FIFO stays full ([MicFeed]). AudioRecord is read without waiting, so a microphone that gives nothing
+ * never holds the thread.
  */
 class MicIn(
     private val context: Context,
@@ -37,6 +41,7 @@ class MicIn(
 ) {
     private val pipe = MicPipe(format)
     private val access get() = (context.applicationContext as WaylandApp).micAccess
+    private val reports get() = (context.applicationContext as WaylandApp).captureReports
 
     @Volatile
     private var isRunning = false
@@ -89,7 +94,7 @@ class MicIn(
         val probe = ReaderProbe(pipe)
         while (isRunning) {
             Thread.sleep(MicInFormat.IDLE_POLL_MS)
-            when (probe.onPoll(queued(fd))) {
+            when (probe.onPoll(queued(fd), reports.stateOf(path))) {
                 ReaderProbe.Step.RECORD -> return true
                 ReaderProbe.Step.PROBE_AGAIN -> writeProbe(fd)
                 ReaderProbe.Step.WAIT -> Unit
@@ -109,12 +114,19 @@ class MicIn(
         val releaseCallLink = holdCallLink()
         try {
             recorder.startRecording()
-            return pump(fd, { chunk -> recorder.read(chunk, 0, chunk.size) })
+            return pump(fd, { chunk -> readNow(recorder, chunk) })
         } finally {
             runCatching { recorder.stop() }
             recorder.release()
             releaseCallLink()
         }
+    }
+
+    // What the recorder has now; with nothing, a chunk's time passes first, so the caller paces itself.
+    private fun readNow(recorder: AudioRecord, chunk: ByteArray): Int {
+        val count = recorder.read(chunk, 0, chunk.size, AudioRecord.READ_NON_BLOCKING)
+        if (count == 0) Thread.sleep(CHUNK_MS)
+        return count
     }
 
     // Silence at the pace of a recording: the Linux app keeps getting samples, all zero.
@@ -125,13 +137,19 @@ class MicIn(
     }
 
     /**
-     * Writes what [read] gives while the source reads. False when the source stopped reading, reading failed, or on
-     * stop; true when [forMs] passed with the source still reading (the choice is then read again).
+     * Writes what [read] gives while the source reads ([MicFeed]). False when the source stopped reading, reading
+     * failed, or on stop; true when [forMs] passed with the source still reading (the choice is then read again).
      */
     private fun pump(fd: FileDescriptor, read: (ByteArray) -> Int, forMs: Long = Long.MAX_VALUE): Boolean {
         val chunk = ByteArray(pipe.chunkBytes)
+        val silence = ByteArray(pipe.chunkBytes)
         val startMs = SystemClock.elapsedRealtime()
-        var fullSinceMs = 0L
+        val feed = MicFeed(pipe, startMs)
+        val writers: Map<MicFeed.Step, (Int) -> Unit> = mapOf(
+            MicFeed.Step.WRITE to { count -> write(fd, chunk, count) },
+            MicFeed.Step.SILENCE to { _ -> write(fd, silence, silence.size) },
+            MicFeed.Step.SKIP to { _ -> },
+        )
         while (isRunning) {
             val count = read(chunk)
             if (count < 0) {
@@ -139,9 +157,8 @@ class MicIn(
                 return false
             }
             val now = SystemClock.elapsedRealtime()
-            fullSinceMs = (fullSinceMs.takeIf { it > 0 } ?: now).takeIf { pipe.isFull(queued(fd)) } ?: 0L
-            if (fullSinceMs == 0L) write(fd, chunk, count)
-            if (fullSinceMs > 0 && now - fullSinceMs >= MicInFormat.READER_GONE_MS) return false
+            val writer = writers[feed.onChunk(now, count, queued(fd), reports.stateOf(path))] ?: return false
+            writer(count)
             if (now - startMs >= forMs) return true
         }
         return false

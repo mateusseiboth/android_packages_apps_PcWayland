@@ -110,6 +110,116 @@ class ReaderProbeTest {
         probe.onPoll(0)
         assertEquals(ReaderProbe.Step.PROBE_AGAIN, probe.onPoll(0))
     }
+
+    // pc-audio says a Linux app's stream is linked to the source: the first probe it takes is a recording.
+    @Test
+    fun aLinkedSourceRecordsOnceItTakesAProbe() {
+        assertEquals(ReaderProbe.Step.WAIT, probe.onPoll(pipe.probeBytes, CaptureReport.LINKED))
+        assertEquals(ReaderProbe.Step.RECORD, probe.onPoll(0, CaptureReport.LINKED))
+    }
+
+    // PipeWire 0.3.48 starts android-mic again and again with nothing linked, and each start reads the pipe.
+    @Test
+    fun anUnlinkedSourceNeverRecordsWhateverItReads() {
+        repeat(5) { assertEquals(ReaderProbe.Step.WAIT, probe.onPoll(0, CaptureReport.UNLINKED)) }
+    }
+
+    @Test
+    fun anUnlinkedSourceStartsTheProbesOver() {
+        probe.onPoll(0)
+        probe.onPoll(0, CaptureReport.UNLINKED)
+        assertEquals(ReaderProbe.Step.PROBE_AGAIN, probe.onPoll(0))
+    }
+}
+
+class MicFeedTest {
+    private val pipe = MicPipe(AudioFormats.MICROPHONE)
+    private val full = pipe.pipeBytes
+    private val feed = MicFeed(pipe, startMs = 0)
+
+    @Test
+    fun whatWasRecordedIsWrittenWhileThereIsRoom() {
+        assertEquals(MicFeed.Step.WRITE, feed.onChunk(10, pipe.chunkBytes, 0))
+    }
+
+    // The source stopped reading: the pipe stays full and the recording ends.
+    @Test
+    fun aPipeFullForReaderGoneMsStops() {
+        assertEquals(MicFeed.Step.SKIP, feed.onChunk(10, pipe.chunkBytes, full))
+        assertEquals(MicFeed.Step.SKIP, feed.onChunk(10 + MicInFormat.READER_GONE_MS - 1, pipe.chunkBytes, full))
+        assertEquals(MicFeed.Step.STOP, feed.onChunk(10 + MicInFormat.READER_GONE_MS, pipe.chunkBytes, full))
+    }
+
+    @Test
+    fun roomAgainStartsTheWaitOver() {
+        feed.onChunk(10, pipe.chunkBytes, full)
+        feed.onChunk(200, pipe.chunkBytes, 0)
+        assertEquals(MicFeed.Step.SKIP, feed.onChunk(400, pipe.chunkBytes, full))
+        assertEquals(MicFeed.Step.SKIP, feed.onChunk(600, pipe.chunkBytes, full))
+    }
+
+    // The VM's microphone gave AudioRecord nothing (HAL read -38): the source gets silence, so the pipe still fills
+    // when nothing reads and the recording still ends.
+    @Test
+    fun aMicrophoneThatGivesNothingFeedsSilence() {
+        assertEquals(MicFeed.Step.SKIP, feed.onChunk(MicFeed.STARVED_MS - 1, 0, 0))
+        assertEquals(MicFeed.Step.SILENCE, feed.onChunk(MicFeed.STARVED_MS, 0, 0))
+        assertEquals(MicFeed.Step.SILENCE, feed.onChunk(MicFeed.STARVED_MS + 10, 0, 0))
+    }
+
+    @Test
+    fun aMicrophoneThatGivesNothingStillStopsWhenNothingReads() {
+        feed.onChunk(MicFeed.STARVED_MS, 0, full)
+        assertEquals(MicFeed.Step.STOP, feed.onChunk(MicFeed.STARVED_MS + MicInFormat.READER_GONE_MS, 0, full))
+    }
+
+    @Test
+    fun soundAgainEndsTheSilence() {
+        feed.onChunk(MicFeed.STARVED_MS, 0, 0)
+        assertEquals(MicFeed.Step.WRITE, feed.onChunk(MicFeed.STARVED_MS + 5, pipe.chunkBytes, 0))
+        assertEquals(MicFeed.Step.SKIP, feed.onChunk(MicFeed.STARVED_MS + 10, 0, 0))
+    }
+
+    @Test
+    fun anUnlinkedSourceStopsAtOnce() {
+        assertEquals(MicFeed.Step.STOP, feed.onChunk(10, pipe.chunkBytes, 0, CaptureReport.UNLINKED))
+    }
+
+    // A linked stream that pauses (a corked PulseAudio stream) stops reading: the recording ends all the same.
+    @Test
+    fun aLinkedSourceThatStopsReadingStops() {
+        feed.onChunk(10, pipe.chunkBytes, full, CaptureReport.LINKED)
+        assertEquals(MicFeed.Step.STOP, feed.onChunk(10 + MicInFormat.READER_GONE_MS, pipe.chunkBytes, full, CaptureReport.LINKED))
+    }
+}
+
+class CaptureReportsTest {
+    private val reports = CaptureReports()
+
+    @Test
+    fun aPipeNobodyReportedIsUnknown() {
+        assertEquals(CaptureReport.UNKNOWN, reports.stateOf("/a/debian.in"))
+    }
+
+    @Test
+    fun theLastReportCounts() {
+        reports.set("/a/debian.in", isLinked = true)
+        assertEquals(CaptureReport.LINKED, reports.stateOf("/a/debian.in"))
+        reports.set("/a/debian.in", isLinked = false)
+        assertEquals(CaptureReport.UNLINKED, reports.stateOf("/a/debian.in"))
+    }
+
+    // pc-audio went: its container's pipes are guessed from their reads again, the other containers' are not.
+    @Test
+    fun forgettingAContainerLeavesTheOthers() {
+        reports.set("/a/debian.in", isLinked = true)
+        reports.set("/a/debian.in.8", isLinked = false)
+        reports.set("/a/debian2.in", isLinked = true)
+        reports.forget("/a/debian.")
+        assertEquals(CaptureReport.UNKNOWN, reports.stateOf("/a/debian.in"))
+        assertEquals(CaptureReport.UNKNOWN, reports.stateOf("/a/debian.in.8"))
+        assertEquals(CaptureReport.LINKED, reports.stateOf("/a/debian2.in"))
+    }
 }
 
 class AudioBridgeTest {
@@ -154,6 +264,26 @@ class AudioBridgeTest {
         val stream = AudioBridge.appStreamOf(message)
         assertEquals("com.google.Chrome", stream?.appId)
         assertEquals("google-chrome", stream?.icon)
+    }
+
+    @Test
+    fun aSourceReportNamesThePipeItIsAbout() {
+        assertEquals("debian.in", AudioBridge.sourceFifoName("debian", "android-mic"))
+        assertEquals("debian.in.8", AudioBridge.sourceFifoName("debian", "android-in-8"))
+        assertNull(AudioBridge.sourceFifoName("debian", "android-out-2"))
+        assertNull(AudioBridge.sourceFifoName("debian", "android-in-"))
+        assertNull(AudioBridge.sourceFifoName("debian", "android-in-../x"))
+        assertNull(AudioBridge.sourceFifoName("debian", "android-in-+8"))
+    }
+
+    @Test
+    fun aSourceReportNeedsANodeAndSaysWhetherAStreamIsLinked() {
+        val report = AudioBridge.sourceReportOf(BridgeMessage(AudioBridge.SOURCE, mapOf("node" to "android-mic", "linked" to true)))
+        assertEquals("android-mic", report?.node)
+        assertEquals(true, report?.isLinked)
+        val idle = AudioBridge.sourceReportOf(BridgeMessage(AudioBridge.SOURCE, mapOf("node" to "android-in-8", "linked" to false)))
+        assertEquals(false, idle?.isLinked)
+        assertNull(AudioBridge.sourceReportOf(BridgeMessage(AudioBridge.SOURCE, mapOf("linked" to true))))
     }
 
     @Test
