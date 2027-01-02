@@ -526,7 +526,10 @@ The file reaches the app as a path of its container (`FileBridge`): a file of th
 content URI (another volume, an app's own files) is copied through the storage provider into
 `.cache/pc-wayland/open/<random>/` of the storage first (copies older than a week are removed); the Linux app
 edits that copy. The sender must be able to read the URI itself (`ComponentCaller.checkContentUriPermission`),
-as this app reads any provider; a `file://` URI outside the storage is refused, never read.
+as this app can open any provider; a `file://` URI outside the storage is refused, never read. The read grant
+that comes with the intent is `OpenWithActivity`'s and is revoked when the activity is gone, so
+`FileBridge.open` opens the file (name, type, descriptor) before the activity finishes and the copy runs
+afterwards from that descriptor (#817: files of other volumes failed when the copy started after finishing).
 
 ### Games
 

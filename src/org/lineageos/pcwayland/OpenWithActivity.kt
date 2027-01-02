@@ -35,14 +35,17 @@ class OpenWithActivity : Activity() {
             .show()
     }
 
+    // The sender's read grant belongs to this activity and is revoked once it is gone (ActivityRecord's URI
+    // permission owner), so the file is opened first and the activity finishes only then (#817): a copy made
+    // after finishing found the grant revoked, and every file outside the storage (another volume) failed.
     private fun open(entry: AppShortcut, uri: Uri) {
         val context = applicationContext
         val displayId = display.displayId
-        finish()
         Thread {
             val home = OpenWith.storageOf(entry.app.user.ifEmpty { DEFAULT_USER }, entry.app.isOwnHome)
-            val path = FileBridge(context).containerPathOf(uri, home)
-                ?: return@Thread toast(context, R.string.open_with_unreadable)
+            val file = FileBridge(context).open(uri, home)
+            mainExecutor.execute { finish() }
+            val path = file?.containerPath() ?: return@Thread toast(context, R.string.open_with_unreadable)
             LaunchActivity.launch(context, entry.id, null, listOf(path), displayId)
         }.start()
     }
@@ -58,8 +61,8 @@ class OpenWithActivity : Activity() {
         /** The container's account when `list` did not name it (pc-containerd's default). */
         private const val DEFAULT_USER = "user"
 
-        // The sender must be able to read the file itself: this app (the system uid) reads any provider, and a
-        // copy lands in the shared storage, where other apps could read it.
+        // The sender must be able to read the file itself: this app (the system uid) can open any provider, and
+        // a copy lands in the shared storage, where other apps could read it.
         fun isAllowed(activity: Activity, uri: Uri): Boolean = when (uri.scheme) {
             "content" -> runCatching {
                 activity.initialCaller.checkContentUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED

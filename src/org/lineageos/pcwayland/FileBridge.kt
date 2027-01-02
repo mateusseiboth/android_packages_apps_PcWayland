@@ -1,6 +1,7 @@
 package org.lineageos.pcwayland
 
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
 import android.os.Process
 import android.provider.DocumentsContract
@@ -24,9 +25,16 @@ class FileBridge(private val context: Context) {
      * content URI is ever read and copied (the caller checked the sender may read it): a file URI is taken
      * only when it already is in the storage, as the system uid reads files no app may.
      */
-    fun containerPathOf(uri: Uri, home: String): String? =
-        storagePathOf(uri)?.let { OpenWith.containerPathOf(it, storageRoots, home) }
-            ?: uri.takeIf { it.scheme == "content" }?.let { copyIntoStorage(it, home) }
+    fun containerPathOf(uri: Uri, home: String): String? = open(uri, home)?.containerPath()
+
+    /**
+     * As [containerPathOf] in two steps, for a caller whose read grant on [uri] ends soon (an activity's
+     * intent grant is revoked when the activity goes): this one reads all it needs from the provider, the
+     * returned file's [OpenedFile.containerPath] then makes the copy with no grant. Null when unreadable.
+     */
+    fun open(uri: Uri, home: String): OpenedFile? =
+        storagePathOf(uri)?.let { OpenWith.containerPathOf(it, storageRoots, home) }?.let { path -> OpenedFile { path } }
+            ?: uri.takeIf { it.scheme == "content" }?.let(::sourceOf)?.let { source -> OpenedFile { copyIntoStorage(source, home) } }
 
     /**
      * A new file [name] of [type] in the storage's [folder] (made when missing): its document, and its path
@@ -63,16 +71,24 @@ class FileBridge(private val context: Context) {
         return "${storageRoots.first()}/${id.substringAfter(':')}"
     }
 
-    private fun copyIntoStorage(uri: Uri, home: String): String? = runCatching {
-        removeOldCopies()
-        val folder = createFolder(listOf(".cache", "pc-wayland", "open", UUID.randomUUID().toString())) ?: return null
+    // The name, the type and an open descriptor: all the copy needs from the sender's provider.
+    private fun sourceOf(uri: Uri): CopySource? = runCatching {
+        val file = context.contentResolver.openAssetFileDescriptor(uri, "r") ?: return null
         val name = OpenWith.safeNameOf(displayNameOf(uri) ?: uri.lastPathSegment.orEmpty())
-        val type = context.contentResolver.getType(uri) ?: "application/octet-stream"
-        val target = DocumentsContract.createDocument(context.contentResolver, folder, type, name) ?: return null
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            context.contentResolver.openOutputStream(target)?.use { output -> input.copyTo(output) }
-        } ?: return null
-        "$home/${DocumentsContract.getDocumentId(target).substringAfter(':')}"
+        val type = runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: "application/octet-stream"
+        CopySource(name, type, file)
+    }.onFailure { Log.w(TAG, "open for a Linux app: ${it.message}") }.getOrNull()
+
+    private fun copyIntoStorage(source: CopySource, home: String): String? = runCatching {
+        source.file.use { file ->
+            removeOldCopies()
+            val folder = createFolder(listOf(".cache", "pc-wayland", "open", UUID.randomUUID().toString())) ?: return null
+            val target = DocumentsContract.createDocument(context.contentResolver, folder, source.type, source.name) ?: return null
+            file.createInputStream().use { input ->
+                context.contentResolver.openOutputStream(target)?.use { output -> input.copyTo(output) }
+            } ?: return null
+            "$home/${DocumentsContract.getDocumentId(target).substringAfter(':')}"
+        }
     }.onFailure { Log.w(TAG, "copy for a Linux app: ${it.message}") }.getOrNull()
 
     private fun displayNameOf(uri: Uri): String? = runCatching {
@@ -109,6 +125,13 @@ class FileBridge(private val context: Context) {
     }
 
     private fun documentOf(path: String): Uri = DocumentsContract.buildDocumentUri(STORAGE_AUTHORITY, "$STORAGE_ROOT:$path")
+
+    /** A file [open] read while the grant lasted; [containerPath] may copy it, so not on the main thread. */
+    fun interface OpenedFile {
+        fun containerPath(): String?
+    }
+
+    private class CopySource(val name: String, val type: String, val file: AssetFileDescriptor)
 
     private companion object {
         const val TAG = "PcWayland"
