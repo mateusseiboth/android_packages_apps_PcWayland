@@ -40,6 +40,8 @@
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Why the screen went off: a Linux app's inhibitions give way when the person put the device to sleep. -->
+    <uses-permission android:name="android.permission.DEVICE_POWER" />
     <!-- CompositorService runs in the foreground (specialUse): without it Android kills it under memory
          pressure and every Linux window closes. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

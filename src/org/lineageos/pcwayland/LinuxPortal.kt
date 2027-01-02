@@ -4,7 +4,10 @@ import android.app.Activity
 import android.app.UiModeManager
 import android.app.WallpaperManager
 import android.graphics.BitmapFactory
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
@@ -122,7 +125,7 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
         PortalRequest.ChooseApp::class to { peer, request, _ -> waitFor(Waiting(peer, request)) },
         PortalRequest.PickColor::class to { peer, request, _ -> worker.execute { pickColor(peer, request) } },
         PortalRequest.Inhibit::class to { peer, request, _ -> inhibit(peer, request as PortalRequest.Inhibit) },
-        PortalRequest.Uninhibit::class to { peer, request, _ -> wakeLocks.remove(peer to request.id)?.release() },
+        PortalRequest.Uninhibit::class to { peer, request, _ -> uninhibit(peer to request.id) },
         PortalRequest.ScreenCastStart::class to { peer, request, _ -> askOrRestoreCast(peer, request as PortalRequest.ScreenCastStart) },
         PortalRequest.ScreenCastStop::class to { peer, request, _ -> stopCast(peer, request.id) },
         PortalRequest.ShortcutsBind::class to { peer, request, _ -> bindShortcuts(peer, request as PortalRequest.ShortcutsBind) },
@@ -186,8 +189,22 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
         PortalRequest.SaveFiles::class to { request, uris -> savedFilesIn(request as PortalRequest.SaveFiles, uris) },
     )
 
+    // Putting the device to sleep (lid, power key, Sleep) wins over a Linux app's inhibitions, as logind ignores
+    // inhibitors on a lid close: their wake locks go until the screen is back, for the inhibitions still held. A screen
+    // that only timed out keeps them (a suspend inhibition is meant to outlast the screen).
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            holdInhibitions(intent.action == Intent.ACTION_SCREEN_ON || isScreenTimeout())
+        }
+    }
+
+    @Volatile
+    private var isSleepChosen = false
+
     init {
         app.getSystemService(UiModeManager::class.java).addContrastChangeListener(app.mainExecutor) { sendAppearance() }
+        val screen = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }
+        app.registerReceiver(screenReceiver, screen, null, main, Context.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onHello(peer: BridgePeer) {
@@ -198,7 +215,7 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
     // What the peer held goes with it: its wake locks, its screen casts, and the answers nobody waits for any more.
     override fun onDisconnected(peer: BridgePeer) {
         peers.remove(peer)
-        wakeLocks.keys.filter { it.first == peer }.forEach { wakeLocks.remove(it)?.release() }
+        wakeLocks.keys.filter { it.first == peer }.forEach(::uninhibit)
         casts.keys.filter { it.first == peer }.forEach { casts.remove(it)?.stop() }
         if (peers.none { it.container == peer.container }) castGrants.onSessionEnded(peer.container)
         waiting.entries.filter { it.value.peer == peer }.forEach { (token, entry) ->
@@ -565,15 +582,36 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
         listener.buffer?.asBitmap()?.copy(Bitmap.Config.ARGB_8888, false)
     }.onFailure { Log.w(TAG, "portal: screenshot: ${it.message}") }.getOrNull()
 
-    // Blocking idle keeps the screen on (and the device awake with it); blocking suspend only the device.
-    @Suppress("DEPRECATION")
+    // Blocking idle keeps the screen on (and the device awake with it); blocking suspend only the device. Neither
+    // after the person put the device to sleep: the lock then waits for the screen (screenReceiver).
     private fun inhibit(peer: BridgePeer, request: PortalRequest.Inhibit) {
+        synchronized(wakeLocks) { holdInhibition(peer, request) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun holdInhibition(peer: BridgePeer, request: PortalRequest.Inhibit) {
         if (wakeLocks.keys.count { it.first == peer } >= Portal.MAX_INHIBITIONS) return
-        val level = WAKE_LEVELS.getValue(request.isIdle)
-        val lock = app.getSystemService(PowerManager::class.java).newWakeLock(level, "$TAG:linux:${peer.container}")
-        lock.acquire()
+        val power = app.getSystemService(PowerManager::class.java)
+        val lock = power.newWakeLock(WAKE_LEVELS.getValue(request.isIdle), "$TAG:linux:${peer.container}")
+        lock.setReferenceCounted(false)
+        if (!isSleepChosen) lock.acquire()
         wakeLocks.put(peer to request.id, lock)?.release()
     }
+
+    private fun uninhibit(key: Pair<BridgePeer, Long>) {
+        synchronized(wakeLocks) { wakeLocks.remove(key)?.release() }
+    }
+
+    private fun holdInhibitions(isHeld: Boolean) {
+        val hold = SCREEN_HOLDS.getValue(isHeld)
+        synchronized(wakeLocks) {
+            isSleepChosen = !isHeld
+            wakeLocks.values.forEach(hold)
+        }
+    }
+
+    private fun isScreenTimeout(): Boolean =
+        app.getSystemService(PowerManager::class.java).lastSleepReason in TIMEOUT_REASONS
 
     private fun readAppearance(): PortalAppearance = PortalAppearance(
         app.resources.configuration.isNightModeActive,
@@ -617,5 +655,7 @@ class LinuxPortal(private val app: WaylandApp) : BridgeHandler {
 
         @Suppress("DEPRECATION")
         val WAKE_LEVELS = mapOf(true to PowerManager.SCREEN_BRIGHT_WAKE_LOCK, false to PowerManager.PARTIAL_WAKE_LOCK)
+        val TIMEOUT_REASONS = setOf(PowerManager.GO_TO_SLEEP_REASON_TIMEOUT, PowerManager.GO_TO_SLEEP_REASON_INATTENTIVE)
+        val SCREEN_HOLDS = mapOf<Boolean, (PowerManager.WakeLock) -> Unit>(true to { it.acquire() }, false to { it.release() })
     }
 }
